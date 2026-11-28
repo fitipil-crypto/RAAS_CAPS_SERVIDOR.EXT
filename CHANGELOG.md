@@ -12,6 +12,21 @@ versão, renomeie essa seção para o número e a data, e marque o commit com
 ## [Não lançado]
 
 ### Adicionado
+- Tela **Faturamento (todas as unidades)** (menu RAAS), só para admin e gestor:
+  mostra a produção de cada CAPS na competência e baixa de uma vez os arquivos
+  RAAS de todos os CAPS, separados por CNES, num `.zip`. Vale qualquer que seja
+  a unidade selecionada. O `LEIA-ME.txt` lista as unidades sem produção.
+- Arquivos separados por unidade (CAPS), para o administrador da visão
+  "Todas as unidades":
+  - **Exportação:** um ZIP com um arquivo RAAS (e um CSV) por CAPS, cada um com
+    a produção e o cabeçalho (CNES, órgão, CNPJ) da própria unidade. Antes saía
+    um arquivo só, misturando todos os CAPS, com o CNES geral.
+  - **Importação:** cada arquivo entra na unidade do CNES gravado nele. Arquivo
+    de outro CNES é recusado numa unidade, e CNES desconhecido é recusado na
+    visão geral. A tela mostra para qual unidade cada arquivo vai.
+  - **Backup e restauração:** o backup leva a unidade e o CNES de cada linha, e
+    a restauração devolve cada uma à sua unidade, inclusive em outro servidor.
+    Restaurar um backup geral dentro de um CAPS traz só os dados dele.
 - Restauração de backup por unidade: com um CAPS selecionado, a restauração
   substitui só os dados dele. As outras unidades, o catálogo de procedimentos
   e as configurações gerais não mudam. Antes, ela exigia "Todas as unidades" e
@@ -35,6 +50,9 @@ versão, renomeie essa seção para o número e a data, e marque o commit com
   `database.py` para os próprios modelos (`__table_args__`).
 
 ### Corrigido
+- Com uma única unidade cadastrada, a restauração em "Todas as unidades" grava
+  os dados nessa unidade. Antes eles ficavam sem unidade e, quando o backup era
+  restaurado de novo já na unidade, os pacientes apareciam duplicados.
 - A inicialização do banco agora é serializada entre threads. Antes,
   `test_salvamentos_simultaneos_nao_duplicam` (8 clientes subindo a aplicação
   ao mesmo tempo) podia travar a suíte inteira no Windows.

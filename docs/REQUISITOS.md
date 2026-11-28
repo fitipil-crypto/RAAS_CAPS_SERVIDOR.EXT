@@ -39,6 +39,7 @@ Autorização por perfil: `sistema/auth.py` (`require_role`). Testes:
 | RF04 | Lançar atendimentos em grupo e em eventos coletivos. | `grupo/`, `evento/` |
 | RF05 | Auditar a competência antes de exportar, listando erros e avisos. | `competencia/auditoria_service.py` |
 | RF06 | Gerar o arquivo RAAS (registros 01, 15 e 16) e exportar CSV/planilhas. | `exportacao/` |
+| RF06a | Faturamento: quem tem o acesso de "Todas as unidades" (admin e gestor) confere a produção de cada CAPS na competência e baixa de uma vez os arquivos RAAS de todos, um por CNES. A tela e a rota ficam bloqueadas para os outros perfis. | `/faturamento`, `/api/exportacao/faturamento` |
 | RF07 | Importar arquivos RAAS e CSV de cadastros, com pré-visualização. | `importacao/`, `sistema/csv_import_export.py` |
 | RF08 | Emitir relatórios operacionais, indicadores e versões para impressão. | `relatorio/`, `dashboard/` |
 | RF09 | Isolar os dados de cada unidade (CAPS) no mesmo banco. | `sistema/escopo.py`, `unidade/` |
@@ -90,7 +91,8 @@ classifica cada achado como **bloqueio** (impede a exportação) ou **alerta**
 |---|---|
 | RN18 | Toda unidade tem uma das 7 modalidades: CAPS I, II, III, i, AD, AD III e AD IV. |
 | RN19 | Faixa etária, leitos e porte populacional fora do esperado para a modalidade geram **aviso**, não bloqueio (ver README_SERVIDOR.md, seção 7). |
-| RN19b | A restauração de backup age na unidade selecionada: substitui só os pacientes, profissionais e registros dela, associa os procedimentos ao catálogo pelo código SIGTAP, mantém as configurações gerais e recusa backup gerado em outra unidade. Com "Todas as unidades", substitui o banco inteiro. (`BackupService.restaurar_backup`) |
+| RN19b | A restauração de backup age na unidade selecionada: substitui só os pacientes, profissionais e registros dela, associa os procedimentos ao catálogo pelo código SIGTAP, mantém as configurações gerais e recusa backup gerado em outra unidade. De um backup geral, traz só as linhas dessa unidade. Com "Todas as unidades", substitui o banco inteiro e devolve cada linha à unidade de origem. (`BackupService.restaurar_backup`) |
+| RN19c | **Arquivos pertencem a uma unidade.** Na exportação em "Todas as unidades", sai um ZIP com um arquivo RAAS (e um CSV) por CAPS, cada um só com a produção e o cabeçalho (CNES, órgão, CNPJ) dele. Na importação, cada arquivo vai para a unidade do CNES gravado nele: é recusado numa unidade de outro CNES, na visão geral quando o CNES não está cadastrado e quando mistura mais de um CNES. O backup grava a unidade de cada linha e a lista de unidades com o CNES, para reconhecê-las também em outro servidor. (`ExportacaoService.exportar_por_unidade`, `ImportacaoService.destino_do_arquivo`, `BackupService._mapear_unidades`) |
 | RN19a | Ao fazer login, o usuário entra na unidade da sua lotação. `coordenador`/`operador` ficam presos a ela; `admin`/`gestor` podem trocar depois. Sem lotação, ou com a unidade da lotação desativada, `admin`/`gestor` começam em "Todas as unidades". (`UnidadeService.unidade_ao_entrar`) |
 
 Testes: `tests/test_unidades.py`.

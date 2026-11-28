@@ -41,6 +41,24 @@ class UnidadeService:
         return db.query(Unidade).filter(Unidade.cnes == cnes).first()
 
     @staticmethod
+    def normalizar_cnes(cnes) -> str:
+        """Só os dígitos, com 7 posições; "" quando vazio ou só zeros (CNES não
+        preenchido, que é o padrão "0000000" da instalação)."""
+        digitos = "".join(c for c in str(cnes or "") if c.isdigit())
+        return digitos.zfill(7) if digitos.strip("0") else ""
+
+    @staticmethod
+    def ativa_por_cnes(db: Session, cnes) -> Unidade | None:
+        """Unidade ativa com este CNES (comparando só os dígitos)."""
+        alvo = UnidadeService.normalizar_cnes(cnes)
+        if not alvo:
+            return None
+        for unidade in UnidadeService.listar(db, apenas_ativas=True):
+            if UnidadeService.normalizar_cnes(unidade.cnes) == alvo:
+                return unidade
+        return None
+
+    @staticmethod
     def contar(db: Session) -> int:
         return db.query(Unidade).count()
 

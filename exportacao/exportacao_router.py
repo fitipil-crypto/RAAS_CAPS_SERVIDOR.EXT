@@ -13,6 +13,49 @@ from sistema.auth import require_auth, require_role
 router = APIRouter(prefix="/api/exportacao", tags=["Exportação RAAS"])
 
 
+def _unidades_da_visao_geral(request: Request, db: Session) -> list | None:
+    """Na visão "Todas as unidades", as unidades ativas; com uma unidade
+    selecionada, None (a exportação é só dela, como sempre foi)."""
+    if getattr(request.state, "unidade_id", None):
+        return None
+    from unidade.unidade_service import UnidadeService
+    return UnidadeService.listar(db, apenas_ativas=True)
+
+
+def exigir_acesso_a_todas(request: Request, db: Session):
+    """Só quem entra na visão "Todas as unidades" (admin e gestor). É o
+    responsável por juntar a produção de todos os CAPS e mandar ao faturamento."""
+    from unidade.unidade_service import UnidadeService
+    from usuario.usuario_service import UsuarioService
+
+    usuario = UsuarioService.obter_por_id(db, require_auth(request))
+    if not UnidadeService.pode_ver_todas(usuario):
+        raise HTTPException(status_code=403, detail="Disponível só para o acesso de todas as unidades")
+    return usuario
+
+
+@router.get("/faturamento")
+def exportar_faturamento(request: Request, month: str = Query(...), suffix: str = Query("CAPSI1"),
+                         db: Session = Depends(get_db)):
+    """Arquivos RAAS de todos os CAPS de uma vez, um por CNES, num ZIP.
+
+    Vale qualquer que seja a unidade selecionada na barra superior: cada CAPS
+    é exportado como se estivesse selecionado, com o próprio cabeçalho."""
+    exigir_acesso_a_todas(request, db)
+    return _zip_por_unidade(db, month, lambda d, m: ExportacaoService.exportar_raas(d, m, suffix))
+
+
+def _zip_por_unidade(db: Session, month: str, gerar):
+    conteudo, nome, _ = ExportacaoService.exportar_por_unidade(db, month, gerar)
+    if not conteudo:
+        raise HTTPException(status_code=404, detail="Nenhum registro de nenhuma unidade encontrado para o mês")
+    return Response(
+        content=conteudo,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={nome}"},
+    )
+
+
 @router.get("/stats")
 def stats(request: Request, month: str = Query(...), db: Session = Depends(get_db)):
     require_auth(request)
@@ -37,6 +80,16 @@ def exportar_raas(
     db: Session = Depends(get_db),
 ):
     user = require_role(request, db, "admin")
+
+    # "Todas as unidades": um arquivo por CAPS, cada um com o cabeçalho da
+    # própria unidade. Os campos do cabeçalho da tela não se aplicam aqui —
+    # valeriam para todos os CAPS, e cada um tem o seu CNES. Com uma unidade
+    # só cadastrada, o arquivo dela sai direto, com os campos da tela.
+    unidades = _unidades_da_visao_geral(request, db)
+    if unidades is not None and len(unidades) > 1:
+        return _zip_por_unidade(
+            db, month, lambda d, m: ExportacaoService.exportar_raas(d, m, suffix))
+
     header_overrides = {
         "uf_code": uf_code,
         "cnes_code": cnes_code,
@@ -48,6 +101,14 @@ def exportar_raas(
         "versao": versao,
         "bdversao": bdversao,
     }
+    if unidades:
+        from sistema.escopo import como_unidade
+        with como_unidade(unidades[0].id):
+            return _exportar_raas_da_unidade(db, user, month, suffix, header_overrides, salvar_padrao)
+    return _exportar_raas_da_unidade(db, user, month, suffix, header_overrides, salvar_padrao)
+
+
+def _exportar_raas_da_unidade(db, user, month, suffix, header_overrides, salvar_padrao):
     # Persistência: se solicitado, grava os campos do cabeçalho como padrão (somente admin)
     if salvar_padrao and user.role == "admin":
         valores = {k: v for k, v in header_overrides.items() if v is not None}
@@ -88,7 +149,15 @@ def salvar_cabecalho(
 @router.get("/csv", response_class=PlainTextResponse)
 def exportar_csv(request: Request, month: str = Query(...), db: Session = Depends(get_db)):
     require_role(request, db, "admin")
-    content, filename, _ = ExportacaoService.exportar_csv(db, month)
+    unidades = _unidades_da_visao_geral(request, db)
+    if unidades is not None and len(unidades) > 1:
+        return _zip_por_unidade(db, month, ExportacaoService.exportar_csv)
+    if unidades:
+        from sistema.escopo import como_unidade
+        with como_unidade(unidades[0].id):
+            content, filename, _ = ExportacaoService.exportar_csv(db, month)
+    else:
+        content, filename, _ = ExportacaoService.exportar_csv(db, month)
     if not content:
         raise HTTPException(status_code=404, detail="Nenhum registro encontrado para o mês")
     return Response(

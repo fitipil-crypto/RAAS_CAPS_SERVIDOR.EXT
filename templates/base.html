@@ -45,6 +45,10 @@
                     <a href="/importar" class="nav-item {% if active_page == 'importar' %}active{% endif %}">📥 Importar RAAS</a>
                     {% endif %}
                     <a href="/exportacao" class="nav-item {% if active_page == 'exportacao' %}active{% endif %}">📤 Exportação RAAS</a>
+                    {# Só para o acesso de "Todas as unidades" (UnidadeService.pode_ver_todas). #}
+                    {% if pode_ver_todas %}
+                    <a href="/faturamento" class="nav-item {% if active_page == 'faturamento' %}active{% endif %}">📦 Faturamento (todas as unidades)</a>
+                    {% endif %}
                 </details>
                 {% if user.role != 'operador' %}
                 <details class="nav-group" data-group="analises">

@@ -333,6 +333,96 @@ class ExportacaoService:
 
         return output.getvalue(), f"RAAS_{month}.csv", len(registros)
 
+    # ── Visão "Todas as unidades": um arquivo por CAPS ─────────────────────
+    @staticmethod
+    def exportar_por_unidade(db: Session, month: str, gerar) -> tuple:
+        """Gera um ZIP com o arquivo de cada unidade ativa que tem registros no mês.
+
+        ``gerar(db, month)`` é ``exportar_raas`` ou ``exportar_csv`` já com os
+        demais parâmetros. Cada unidade é exportada *como se estivesse
+        selecionada* (``como_unidade``): o escopo traz só os registros dela e o
+        cabeçalho sai com o CNES, o órgão e o CNPJ dela — o arquivo de um CAPS
+        nunca leva produção de outro. Fica numa pasta "CNES - nome" dentro do ZIP.
+
+        Retorna (bytes_do_zip, nome_do_zip, resumo) ou (None, None, resumo)
+        quando nenhuma unidade tem registros. O resumo lista as unidades
+        exportadas e quantos registros do mês estão sem unidade (e por isso
+        não entraram em arquivo nenhum)."""
+        import zipfile
+
+        from registro.registro_model import Registro
+        from sistema.escopo import como_unidade, sem_escopo
+        from unidade.unidade_service import UnidadeService
+
+        buffer = io.BytesIO()
+        resumo = {"unidades": [], "sem_producao": [], "registros_sem_unidade": 0}
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+            for unidade in UnidadeService.listar(db, apenas_ativas=True):
+                with como_unidade(unidade.id):
+                    conteudo, nome, qtd = gerar(db, month)
+                if not conteudo:
+                    resumo["sem_producao"].append({"nome": unidade.nome, "cnes": unidade.cnes})
+                    continue
+                pasta = re.sub(r'[\\/:*?"<>|]', "-", f"{unidade.cnes} - {unidade.nome}").strip()
+                # Mesma codificação do download de uma unidade só (Response em UTF-8).
+                zf.writestr(f"{pasta}/{nome}", conteudo.encode("utf-8"))
+                resumo["unidades"].append({"nome": unidade.nome, "cnes": unidade.cnes, "registros": qtd})
+
+            with sem_escopo():
+                resumo["registros_sem_unidade"] = db.query(Registro).filter(
+                    Registro.service_month == month, Registro.unidade_id.is_(None)).count()
+
+            if resumo["unidades"]:
+                linhas = [f"Exportação da competência {month} — um arquivo por unidade (CAPS).", ""]
+                linhas += [f"- {u['cnes']} - {u['nome']}: {u['registros']} registro(s)" for u in resumo["unidades"]]
+                if resumo["sem_producao"]:
+                    linhas += ["", "Sem produção na competência (nenhum arquivo gerado):"]
+                    linhas += [f"- {u['cnes']} - {u['nome']}" for u in resumo["sem_producao"]]
+                if resumo["registros_sem_unidade"]:
+                    linhas += ["", f"ATENÇÃO: {resumo['registros_sem_unidade']} registro(s) do mês estão sem "
+                               "unidade e não entraram em nenhum arquivo. Atribua-os com "
+                               "`python -m unidade.migracao`."]
+                zf.writestr("LEIA-ME.txt", "\r\n".join(linhas) + "\r\n")
+
+        if not resumo["unidades"]:
+            return None, None, resumo
+        return buffer.getvalue(), f"RAAS_{month.replace('-', '')}_por_unidade.zip", resumo
+
+    @staticmethod
+    def panorama_faturamento(db: Session, month: str) -> dict:
+        """Produção de cada unidade ativa na competência, para a tela de
+        faturamento conferir antes de baixar os arquivos de todos os CAPS.
+
+        ``cnes_preenchido`` é falso quando a unidade ainda está com o CNES
+        padrão ("0000000"): o arquivo dela sairia sem identificar o
+        estabelecimento e seria recusado no faturamento."""
+        from registro.registro_model import Registro
+        from sistema.escopo import como_unidade, sem_escopo
+        from unidade import modalidades
+        from unidade.unidade_service import UnidadeService
+
+        unidades = []
+        for unidade in UnidadeService.listar(db, apenas_ativas=True):
+            with como_unidade(unidade.id):
+                stats = ExportacaoService.get_stats(db, month)
+            unidades.append({
+                "id": unidade.id,
+                "nome": unidade.nome,
+                "cnes": unidade.cnes,
+                "modalidade": modalidades.nome(unidade.modalidade),
+                "cnes_preenchido": bool(UnidadeService.normalizar_cnes(unidade.cnes)),
+                **stats,
+            })
+        with sem_escopo():
+            sem_unidade = db.query(Registro).filter(
+                Registro.service_month == month, Registro.unidade_id.is_(None)).count()
+        return {
+            "unidades": unidades,
+            "com_producao": sum(1 for u in unidades if u["total_registros"]),
+            "total_registros": sum(u["total_registros"] for u in unidades),
+            "registros_sem_unidade": sem_unidade,
+        }
+
     @staticmethod
     def get_stats(db: Session, month: str) -> dict:
         """Estatísticas do mês para preview."""

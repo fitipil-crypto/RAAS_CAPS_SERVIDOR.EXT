@@ -53,12 +53,24 @@ class BackupService:
         # dela — o que é útil para enviar a um CAPS. O campo abaixo registra isso
         # no arquivo, para não restaurar um backup parcial achando que é completo.
         from sistema.escopo import unidade_ativa
+        from unidade.unidade_service import UnidadeService
+
+        # Cada linha leva o unidade_id dela (é uma coluna do modelo). A lista de
+        # unidades, com o CNES, permite devolver cada linha à unidade certa ao
+        # restaurar — inclusive noutro servidor, onde os ids são outros: lá a
+        # unidade é reconhecida pelo CNES.
+        ativa = unidade_ativa()
+        unidades = [UnidadeService.obter_por_id(db, ativa)] if ativa else UnidadeService.listar(db)
 
         return {
             "version": "5.0-servidor",
             "created_at": __import__("datetime").datetime.now().isoformat(),
-            "unidade_id": unidade_ativa(),
-            "escopo": "unidade" if unidade_ativa() else "todas as unidades",
+            "unidade_id": ativa,
+            "escopo": "unidade" if ativa else "todas as unidades",
+            "unidades": [
+                {"id": u.id, "nome": u.nome, "cnes": u.cnes, "modalidade": u.modalidade}
+                for u in unidades if u
+            ],
             "config": config,
             "patients": [
                 {c.name: getattr(p, c.name) for c in p.__table__.columns}
@@ -79,8 +91,10 @@ class BackupService:
         }
 
     @staticmethod
-    def _validar_secao(data: dict, chave: str, schema, erros: list[str]) -> list[tuple[str | None, object]]:
-        """Valida cada item da seção; devolve (id_antigo, schema). Não toca no banco."""
+    def _validar_secao(data: dict, chave: str, schema, erros: list[str]) -> list[tuple]:
+        """Valida cada item da seção; devolve (id_antigo, schema, unidade_id no
+        arquivo). Não toca no banco. A unidade não faz parte dos schemas, por
+        isso é guardada à parte."""
         itens = data.get(chave, [])
         if not isinstance(itens, list):
             erros.append(f"'{chave}' deve ser uma lista")
@@ -92,7 +106,7 @@ class BackupService:
                 continue
             campos = {k: v for k, v in item.items() if k not in ("id", "created_at", "updated_at") and v is not None}
             try:
-                validados.append((item.get("id"), schema(**campos)))
+                validados.append((item.get("id"), schema(**campos), item.get("unidade_id")))
             except ValidationError as e:
                 campo = ".".join(str(x) for x in e.errors()[0]["loc"])
                 erros.append(f"{chave}[{n}]: {campo}: {e.errors()[0]['msg']}")
@@ -108,7 +122,7 @@ class BackupService:
 
         catalogo = {chave(p.code): p.id for p in db.query(Procedimento).all()}
         mapa, novos = {}, 0
-        for old_id, dados in itens:
+        for old_id, dados, _ in itens:
             atual = catalogo.get(chave(dados.code))
             if atual is None:
                 obj = Procedimento(id=str(uuid_lib.uuid4()), **dados.model_dump())
@@ -118,6 +132,35 @@ class BackupService:
             if old_id:
                 mapa[old_id] = atual
         return mapa, novos
+
+    @staticmethod
+    def _mapear_unidades(db: Session, data: dict, origens: list) -> tuple[dict, dict]:
+        """De-para das unidades do arquivo para as deste servidor.
+
+        Uma unidade do arquivo é reconhecida pelo id (mesmo servidor) ou, se o
+        id não existir aqui, pelo CNES informado na lista ``unidades`` do
+        backup (outro servidor). Devolve (id_no_arquivo -> id_local,
+        id_no_arquivo -> "nome (CNES x)") — o segundo só para as mensagens."""
+        from unidade.unidade_service import UnidadeService
+
+        locais = {u.id for u in UnidadeService.listar(db)}
+        mapa, nomes = {}, {}
+        lista = data.get("unidades") if isinstance(data.get("unidades"), list) else []
+        for u in lista:
+            if not isinstance(u, dict) or not u.get("id"):
+                continue
+            nomes[u["id"]] = f"{u.get('nome') or 'sem nome'} (CNES {u.get('cnes') or '?'})"
+            if u["id"] in locais:
+                mapa[u["id"]] = u["id"]
+            else:
+                achada = UnidadeService.ativa_por_cnes(db, u.get("cnes"))
+                if achada:
+                    mapa[u["id"]] = achada.id
+        # Backups anteriores à lista de unidades: o id ainda vale no mesmo servidor.
+        for origem in set(origens) | {data.get("unidade_id")}:
+            if origem and origem in locais:
+                mapa.setdefault(origem, origem)
+        return mapa, nomes
 
     @staticmethod
     def restaurar_backup(db: Session, data: dict) -> dict:
@@ -150,20 +193,56 @@ class BackupService:
         #
         # * uma unidade (o caso de quem trabalha num CAPS): só os pacientes,
         #   profissionais e registros DESSA unidade são apagados e recriados — o
-        #   escopo filtra os DELETE e preenche unidade_id nos INSERT. O catálogo
-        #   de procedimentos e as configurações gerais são compartilhados por
-        #   todas as unidades, então não são apagados: os procedimentos do
-        #   backup são associados aos existentes pelo código SIGTAP.
-        # * "Todas as unidades": o banco inteiro é substituído, como antes.
+        #   escopo filtra os DELETE. Do arquivo entram só as linhas dessa
+        #   unidade (um backup de "Todas as unidades" traz as de todos os CAPS).
+        #   O catálogo de procedimentos e as configurações gerais são
+        #   compartilhados, então não são apagados: os procedimentos do backup
+        #   são associados aos existentes pelo código SIGTAP.
+        # * "Todas as unidades": o banco inteiro é substituído, e cada linha
+        #   volta para a unidade de onde saiu.
         from sistema.escopo import unidade_ativa
+        from unidade.unidade_service import UnidadeService
 
         unidade = unidade_ativa()
+        mapa_unid, nomes_no_arquivo = BackupService._mapear_unidades(
+            db, data, [o for secao in (pacientes, profissionais, registros) for *_, o in secao])
         origem = data.get("unidade_id")
-        if unidade and origem and origem != unidade:
+        if unidade and origem and mapa_unid.get(origem) != unidade:
             raise BackupInvalidoError([
-                "este backup foi gerado em outra unidade; selecione essa unidade na "
-                "barra superior para restaurá-lo"
+                f"este backup foi gerado em outra unidade ({nomes_no_arquivo.get(origem, 'desconhecida')}); "
+                "selecione essa unidade na barra superior para restaurá-lo"
             ])
+
+        # Linhas sem unidade no arquivo (backup da versão local de um CAPS só):
+        # vão para a unidade selecionada ou, na visão geral, para a única
+        # unidade cadastrada — senão ficariam sem unidade, invisíveis para quem
+        # trabalha no CAPS e sobrando quando o backup fosse restaurado de novo.
+        unica = UnidadeService.unidade_padrao(db)
+        sem_origem = unidade or (unica.id if unica else None)
+        por_linha = any(o for secao in (pacientes, profissionais, registros) for *_, o in secao)
+
+        if unidade and por_linha:
+            # Backup com várias unidades restaurado num CAPS: só as linhas dele.
+            def da_unidade(secao):
+                return [item for item in secao if mapa_unid.get(item[2]) == unidade]
+            pacientes, profissionais, registros = (
+                da_unidade(pacientes), da_unidade(profissionais), da_unidade(registros))
+            if not (pacientes or registros):
+                raise BackupInvalidoError(["este backup não tem dados da unidade selecionada"])
+        elif not unidade:
+            desconhecidas = sorted({o for secao in (pacientes, profissionais, registros)
+                                    for *_, o in secao if o and o not in mapa_unid})
+            if desconhecidas:
+                lista = ", ".join(nomes_no_arquivo.get(o, o) for o in desconhecidas)
+                raise BackupInvalidoError([
+                    f"o backup tem dados de unidade(s) não cadastrada(s) aqui: {lista}; "
+                    "cadastre-as em Unidades (com o mesmo CNES) antes de restaurar"
+                ])
+
+        def unidade_da_linha(origem_linha):
+            if unidade:
+                return unidade
+            return mapa_unid.get(origem_linha) if origem_linha else sem_origem
 
         log = []
         try:
@@ -185,8 +264,10 @@ class BackupService:
 
             def inserir(modelo, itens):
                 mapa = {}
-                for old_id, dados in itens:
+                for old_id, dados, origem_linha in itens:
                     obj = modelo(id=str(uuid_lib.uuid4()), **dados.model_dump())
+                    if modelo is not Procedimento:  # o catálogo é compartilhado
+                        obj.unidade_id = unidade_da_linha(origem_linha)
                     db.add(obj)
                     if old_id:
                         mapa[old_id] = obj.id
@@ -203,13 +284,24 @@ class BackupService:
                 id_map_proc = inserir(Procedimento, procedimentos)
                 log.append(f"{len(id_map_proc)} procedimentos restaurados")
 
-            for _, r in registros:
+            for _, r, origem_linha in registros:
                 r.patient_id = id_map_pat.get(r.patient_id, r.patient_id)
                 if r.professional_id:
                     r.professional_id = id_map_prof.get(r.professional_id, r.professional_id)
                 r.procedure_id = id_map_proc.get(r.procedure_id, r.procedure_id)
-                db.add(Registro(id=str(uuid_lib.uuid4()), **r.model_dump()))
+                reg = Registro(id=str(uuid_lib.uuid4()), **r.model_dump())
+                reg.unidade_id = unidade_da_linha(origem_linha)
+                db.add(reg)
             log.append(f"{len(registros)} registros RAAS restaurados")
+
+            if not unidade and por_linha:
+                contagem = {}
+                for _, _, origem_linha in pacientes:
+                    destino_linha = unidade_da_linha(origem_linha)
+                    contagem[destino_linha] = contagem.get(destino_linha, 0) + 1
+                for uid, n in contagem.items():
+                    u = UnidadeService.obter_por_id(db, uid)
+                    log.append(f"  {u.nome if u else 'sem unidade'}: {n} paciente(s)")
 
             db.commit()
         except Exception:

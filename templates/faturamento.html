@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "_ajuda.html" import info with context %}
+{% block title %}Faturamento — RAAS-CAPS{% endblock %}
+{% block page_title %}Faturamento{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>📦 Faturamento — todas as unidades</h1>
+        <p>Arquivos RAAS de todos os CAPS de uma vez, um por CNES</p>
+    </div>
+    <div class="month-selector">
+        <label>Competência: {{ info("Mês a exportar. Só entram os atendimentos desse mês.") }}</label>
+        <input type="month" id="monthPicker" value="{{ sel_month }}" onchange="changeMonth()">
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card stat-primary">
+        <div class="stat-icon">🏢</div>
+        <div class="stat-value">{{ panorama.com_producao }} / {{ panorama.unidades | length }}</div>
+        <div class="stat-label">CAPS com produção</div>
+    </div>
+    <div class="stat-card stat-secondary">
+        <div class="stat-icon">📝</div>
+        <div class="stat-value">{{ panorama.total_registros }}</div>
+        <div class="stat-label">Registros no mês</div>
+    </div>
+</div>
+
+{% if panorama.registros_sem_unidade %}
+<div class="alert alert-error" style="margin-bottom:16px;">
+    ⚠️ <strong>{{ panorama.registros_sem_unidade }} registro(s)</strong> desta competência estão
+    <strong>sem unidade</strong> e não entram em arquivo nenhum. Atribua-os a um CAPS com
+    <code>python -m unidade.migracao</code> antes de enviar ao faturamento.
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-body" style="padding:0;">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>CNES</th>
+                    <th>Unidade</th>
+                    <th>Modalidade</th>
+                    <th style="text-align:right;">Registros</th>
+                    <th style="text-align:right;">Pacientes</th>
+                    <th style="text-align:right;">Profissionais</th>
+                    <th>Situação</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in panorama.unidades %}
+                <tr>
+                    <td><code>{{ u.cnes }}</code></td>
+                    <td><strong>{{ u.nome }}</strong></td>
+                    <td>{{ u.modalidade }}</td>
+                    <td style="text-align:right;">{{ u.total_registros }}</td>
+                    <td style="text-align:right;">{{ u.total_pacientes }}</td>
+                    <td style="text-align:right;">{{ u.total_profissionais }}</td>
+                    <td>
+                        {% if not u.cnes_preenchido %}
+                        <span class="badge badge-red" title="Preencha o CNES em Unidades: o arquivo sairia sem identificar o estabelecimento">⚠️ CNES não preenchido</span>
+                        {% elif u.total_registros %}
+                        <span class="badge badge-green">✓ entra no arquivo</span>
+                        {% else %}
+                        <span class="badge badge-yellow">sem produção</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">Nenhuma unidade ativa cadastrada.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body" style="padding:28px;">
+        <h2>Baixar arquivos para o faturamento</h2>
+        <p style="color:var(--muted);">
+            Gera um <code>.zip</code> com uma pasta por CAPS ("CNES - nome"). Cada pasta tem o arquivo RAAS
+            só com a produção daquele CAPS e o cabeçalho (CNES, órgão, CNPJ) cadastrado na unidade.
+            Unidades sem produção no mês ficam de fora e aparecem no <code>LEIA-ME.txt</code>.
+        </p>
+        <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px;">
+            <div>
+                <label style="font-size:13px;color:var(--muted);display:block;margin-bottom:4px;">Sufixo do arquivo: {{ info("Parte final do nome de cada arquivo (ex.: CAPSI1). Siga a orientação do DATASUS.") }}</label>
+                <input type="text" id="fileSuffix" value="CAPSI1" maxlength="6" placeholder="CAPSI1"
+                       style="padding:8px 12px;border:1px solid var(--border);border-radius:6px;font-size:14px;width:160px;">
+            </div>
+        </div>
+        <button class="btn btn-primary btn-lg" onclick="baixarFaturamento()" {% if not panorama.com_producao %}disabled title="Nenhum CAPS tem produção nesta competência"{% endif %}>
+            ⬇️ Baixar arquivos de todos os CAPS (.zip)
+        </button>
+    </div>
+</div>
+
+<script>
+function changeMonth() {
+    window.location.href = '/faturamento?month=' + document.getElementById('monthPicker').value;
+}
+
+function baixarFaturamento() {
+    const params = new URLSearchParams({
+        month: document.getElementById('monthPicker').value,
+        suffix: document.getElementById('fileSuffix').value.trim() || 'CAPSI1',
+    });
+    window.location.href = '/api/exportacao/faturamento?' + params.toString();
+}
+</script>
+{% endblock %}

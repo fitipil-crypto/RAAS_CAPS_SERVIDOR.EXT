@@ -366,14 +366,30 @@ Para não haver surpresa depois:
 - **Backup automático em pasta de rede do Windows** (tela Backup › Backup
   automático) é da versão local e fica **desligado** no servidor — o backup
   aqui é o `pg_dump` por cron. Para religá-lo, `BACKUP_AUTO_LOCAL=true`.
-- A tela **Backup › Baixar/Restaurar** (JSON) respeita a unidade selecionada.
-  Com um CAPS selecionado, o download traz só os dados dele, e a restauração
-  substitui só os pacientes, profissionais e registros dele. O catálogo de
-  procedimentos e as configurações gerais não mudam, e um backup gerado em
-  outra unidade é recusado. Com "Todas as unidades", a restauração substitui o
-  banco inteiro. Os dados restaurados assim ficam **sem unidade**, e é preciso
-  rodar `python -m unidade.migracao` para atribuí-los. Para restaurar um CAPS,
-  prefira selecioná-lo antes.
+- **Faturamento (todas as unidades)**, no menu RAAS: só aparece para admin e
+  gestor, os perfis que entram em "Todas as unidades". A tela mostra a
+  produção de cada CAPS na competência e baixa de uma vez um `.zip` com o
+  arquivo RAAS de cada CAPS, separado por CNES. Funciona qualquer que seja a
+  unidade selecionada na barra superior. Também avisa unidades com o CNES ainda
+  não preenchido e registros sem unidade, que não entram em arquivo nenhum.
+- **Arquivos são sempre de uma unidade.** Quem administra a visão "Todas as
+  unidades" exporta a produção de cada CAPS:
+  - **Exportação** (RAAS e CSV): com "Todas as unidades", sai um `.zip` com uma
+    pasta por CAPS ("CNES - nome"). Cada arquivo tem só a produção daquele CAPS
+    e o cabeçalho cadastrado na unidade. Com um CAPS selecionado, sai o arquivo
+    dele. Registros sem unidade não entram em arquivo nenhum, e o `LEIA-ME.txt`
+    do ZIP avisa quantos são.
+  - **Importação:** cada arquivo vai para a unidade do CNES gravado nele.
+    Numa unidade selecionada, um arquivo de outro CNES é recusado. Na visão
+    geral, um CNES que não está cadastrado é recusado. CNES em branco ou
+    "0000000" vale para a unidade selecionada (ou para a única cadastrada).
+  - **Backup › Baixar/Restaurar** (JSON): o backup leva a unidade de cada linha
+    e a lista de unidades com o CNES. Com "Todas as unidades", a restauração
+    substitui o banco inteiro e devolve cada linha à unidade de origem; em
+    outro servidor, a unidade é reconhecida pelo CNES (cadastre as unidades
+    antes). Com um CAPS selecionado, a restauração substitui só os dados dele e
+    traz do arquivo só as linhas dele. O catálogo de procedimentos e as
+    configurações gerais não mudam.
 - **`sistema/manutencao.py`** (VACUUM e snapshot do arquivo) só funciona com
   SQLite; no PostgreSQL ela avisa e não faz nada. O lugar dessas tarefas no
   servidor é o `autovacuum` do PostgreSQL e o `backup_postgres.sh`.

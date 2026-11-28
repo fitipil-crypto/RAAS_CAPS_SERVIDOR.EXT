@@ -464,6 +464,67 @@ class ImportacaoService:
         "procedimentos_novos", "registros_novos", "registros_ignorados",
     )
 
+    # ── Unidade de destino de cada arquivo ────────────────────────────────
+    @staticmethod
+    def destino_do_arquivo(db: Session, parsed: dict):
+        """Em que unidade (CAPS) os dados deste arquivo devem entrar.
+
+        O arquivo RAAS diz de que estabelecimento é: o CNES vai em cada linha
+        dos registros 15 e 16. É ele que decide, para a produção de um CAPS
+        nunca cair em outro:
+
+        * com uma unidade selecionada, o arquivo tem de ser dela (mesmo CNES);
+        * em "Todas as unidades", vai para a unidade cadastrada com aquele CNES.
+
+        CNES vazio ou "0000000" (não preenchido) não identifica ninguém: nesse
+        caso valem a unidade selecionada ou, na visão geral, a única unidade.
+        Também é assim quando a própria unidade ainda está com o CNES padrão.
+
+        Devolve (unidade ou None, mensagem de erro ou None)."""
+        from sistema.escopo import unidade_ativa
+        from unidade.unidade_service import UnidadeService
+
+        normalizar = UnidadeService.normalizar_cnes
+        linhas = parsed.get("records15", []) + parsed.get("records16", [])
+        cnes_arquivo = sorted({normalizar(r.get("codcnes")) for r in linhas} - {""})
+        if len(cnes_arquivo) > 1:
+            return None, (f"o arquivo tem produção de mais de um CNES ({', '.join(cnes_arquivo)}); "
+                          "separe um arquivo por unidade")
+        cnes = cnes_arquivo[0] if cnes_arquivo else ""
+
+        ativa = UnidadeService.obter_por_id(db, unidade_ativa())
+        if ativa:
+            cnes_unidade = normalizar(ativa.cnes)
+            if cnes and cnes_unidade and cnes != cnes_unidade:
+                outra = UnidadeService.ativa_por_cnes(db, cnes)
+                dica = f" (é da unidade {outra.nome})" if outra else ""
+                return None, (f"o arquivo é do CNES {cnes}{dica}, e a unidade selecionada é "
+                              f"{ativa.nome} (CNES {cnes_unidade}); selecione a unidade certa "
+                              "ou \"Todas as unidades\"")
+            return ativa, None
+
+        if cnes:
+            unidade = UnidadeService.ativa_por_cnes(db, cnes)
+            if unidade:
+                return unidade, None
+        unica = UnidadeService.unidade_padrao(db)
+        if unica:
+            return unica, None
+        if not UnidadeService.listar(db, apenas_ativas=True):
+            return None, None  # instalação sem unidades: importa como antes
+        if cnes:
+            return None, (f"o CNES {cnes} do arquivo não corresponde a nenhuma unidade cadastrada; "
+                          "cadastre a unidade (ou corrija o CNES dela) em Unidades")
+        return None, ("o arquivo não informa o CNES; selecione na barra superior a unidade "
+                      "a que ele pertence")
+
+    @staticmethod
+    def _descrever_destino(unidade, erro) -> dict:
+        return {
+            "unidade_destino": {"nome": unidade.nome, "cnes": unidade.cnes} if unidade else None,
+            "erro_unidade": erro,
+        }
+
     @staticmethod
     def parse_arquivos(arquivos: list[tuple[str, str]], db: Session = None) -> dict:
         """Faz parse de vários arquivos RAAS (nome, texto) e agrega o resumo total."""
@@ -471,20 +532,41 @@ class ImportacaoService:
         resumo_geral = {chave: 0 for chave in ImportacaoService.RESUMO_KEYS}
         for nome, texto in arquivos:
             parsed = ImportacaoService.parse_file(texto, db)
-            resultados.append({"nome": nome, **parsed})
+            destino = ImportacaoService.destino_do_arquivo(db, parsed) if db is not None else (None, None)
+            resultados.append({"nome": nome, **parsed, **ImportacaoService._descrever_destino(*destino)})
             for chave in ImportacaoService.RESUMO_KEYS:
                 resumo_geral[chave] += parsed["resumo"].get(chave, 0)
         return {"arquivos": resultados, "resumo_geral": resumo_geral}
 
     @staticmethod
     def do_import_arquivos(db: Session, arquivos: list[tuple[str, str]]) -> dict:
-        """Importa vários arquivos RAAS (nome, texto) em sequência e agrega stats/log."""
+        """Importa vários arquivos RAAS (nome, texto) em sequência e agrega stats/log.
+
+        Cada arquivo entra na unidade do seu CNES (``destino_do_arquivo``),
+        importado *como se a unidade estivesse selecionada*: a busca de paciente
+        e profissional já existentes fica restrita a ela e o que for criado
+        nasce nela. Arquivo sem unidade definida não é importado."""
+        from sistema.escopo import como_unidade
+
         resultados = []
         stats_geral = {chave: 0 for chave in ImportacaoService.STATS_KEYS}
         for nome, texto in arquivos:
             parsed = ImportacaoService.parse_file(texto, db)
-            resultado = ImportacaoService.do_import(db, parsed)
-            resultados.append({"nome": nome, **resultado})
+            unidade, erro = ImportacaoService.destino_do_arquivo(db, parsed)
+            descricao = ImportacaoService._descrever_destino(unidade, erro)
+            if erro:
+                resultados.append({
+                    "nome": nome, "log": [f"❌ Arquivo não importado: {erro}"],
+                    "stats": {chave: 0 for chave in ImportacaoService.STATS_KEYS}, **descricao,
+                })
+                continue
+            if unidade:
+                with como_unidade(unidade.id):
+                    resultado = ImportacaoService.do_import(db, parsed)
+                resultado["log"].insert(0, f"🏢 Unidade: {unidade.nome} (CNES {unidade.cnes})")
+            else:
+                resultado = ImportacaoService.do_import(db, parsed)
+            resultados.append({"nome": nome, **resultado, **descricao})
             for chave in ImportacaoService.STATS_KEYS:
                 stats_geral[chave] += resultado["stats"].get(chave, 0)
         return {"arquivos": resultados, "stats_geral": stats_geral}

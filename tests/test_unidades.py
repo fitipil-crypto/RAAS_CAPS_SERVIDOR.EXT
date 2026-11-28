@@ -611,6 +611,28 @@ def test_restauracao_aceita_backup_da_propria_unidade(db_session, caps_i_e_caps_
         assert [p.name for p in db_session.query(Paciente).all()] == ["ANTIGO DO CAPS I"]
 
 
+def test_restauracao_em_todas_com_uma_unidade_grava_nela(db_session):
+    """Com um CAPS só, restaurar em "Todas as unidades" não deixa dado sem
+    unidade. Antes, restaurar de novo depois, já na unidade, duplicava tudo."""
+    from backup.backup_service import BackupService
+
+    unica = Unidade(nome="CAPS Unico", modalidade="CAPS_I", cnes="1010104")
+    db_session.add(unica)
+    db_session.commit()
+
+    BackupService.restaurar_backup(db_session, _backup_de_um_caps(config=None))
+    with sem_escopo():
+        assert {p.unidade_id for p in db_session.query(Paciente).all()} == {unica.id}
+        assert {r.unidade_id for r in db_session.query(Registro).all()} == {unica.id}
+
+    # Restaurar outra vez, agora na unidade: substitui, não duplica.
+    with como_unidade(unica.id):
+        BackupService.restaurar_backup(db_session, _backup_de_um_caps(config=None))
+    with sem_escopo():
+        assert [p.name for p in db_session.query(Paciente).all()] == ["RESTAURADO"]
+        assert db_session.query(Registro).count() == 2
+
+
 def test_restauracao_em_todas_as_unidades_substitui_o_banco(db_session, caps_i_e_caps_ad):
     from backup.backup_service import BackupService
     from procedimento.procedimento_model import Procedimento

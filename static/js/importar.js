@@ -61,7 +61,13 @@ async function processSlot(index) {
         const arq = data.arquivos && data.arquivos[0];
         if (!arq) throw new Error('Resposta inválida do servidor');
         slot.parsed = arq;
-        slot.status = (arq.warnings && arq.warnings.length) ? 'warn' : 'ok';
+        if (arq.erro_unidade) {
+            // Arquivo de outro CAPS (ou de CNES desconhecido): não entra na importação.
+            slot.status = 'err';
+            slot.error = 'Não será importado: ' + arq.erro_unidade;
+        } else {
+            slot.status = (arq.warnings && arq.warnings.length) ? 'warn' : 'ok';
+        }
     } catch (err) {
         slot.status = 'err';
         slot.error = err.message || 'Erro ao processar arquivo';
@@ -178,7 +184,7 @@ function renderDetail() {
         <div class="detail-head">
             <div>
                 <div class="fname">📄 ${escapeHtml(arq.nome)}</div>
-                <div class="fmeta">Competência: ${escapeHtml(header.comp) || '—'} · Órgão: ${escapeHtml(header.organ_name) || '—'} · CNES: ${escapeHtml(header.codcnes) || '—'}</div>
+                <div class="fmeta">Competência: ${escapeHtml(header.comp) || '—'} · Órgão: ${escapeHtml(header.organ_name) || '—'}${arq.unidade_destino ? ` · Vai para: <strong>${escapeHtml(arq.unidade_destino.nome)}</strong> (CNES ${escapeHtml(arq.unidade_destino.cnes)})` : ''}</div>
             </div>
             <span class="status-pill ${p.cls}"><span class="status-pill-dot"></span>${p.label}</span>
         </div>

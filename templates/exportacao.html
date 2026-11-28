@@ -46,6 +46,19 @@
     </div>
 </div>
 
+{% if por_unidade %}
+<div class="card">
+    <div class="card-body" style="padding:20px 28px;background:var(--warning-light);border-radius:8px;color:#92400e;font-size:13.5px;">
+        <strong>🏢 Todas as unidades:</strong> o download gera um arquivo <code>.zip</code> com
+        <strong>um arquivo para cada CAPS</strong>, cada um só com a produção dele e com o cabeçalho
+        (CNES, órgão, CNPJ) cadastrado na unidade. Os campos de cabeçalho abaixo não se aplicam
+        nesse caso. Unidades incluídas:
+        {% for u in por_unidade %}<strong>{{ u.nome }}</strong> (CNES {{ u.cnes }}){% if not loop.last %}, {% endif %}{% endfor %}.
+        Para exportar um CAPS só, selecione-o na barra superior.
+    </div>
+</div>
+{% endif %}
+
 <div class="card">
     <div class="card-body" style="padding:28px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
@@ -117,7 +130,7 @@
             </div>
         </div>
         {% if user.role == 'admin' %}
-        <button class="btn btn-primary btn-lg" onclick="downloadRAAS()">⬇️ Baixar RAAS (.txt)</button>
+        <button class="btn btn-primary btn-lg" onclick="downloadRAAS()">⬇️ Baixar RAAS {% if por_unidade %}(.zip, um por unidade){% else %}(.txt){% endif %}</button>
         {% endif %}
     </div>
 </div>
@@ -127,7 +140,7 @@
         <h2>Exportar CSV</h2>
         <p style="color:var(--muted);">Gera arquivo <code>.csv</code> para análise em planilhas.</p>
         <div style="background:var(--muted-bg);border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px;">
-            📄 Arquivo: <strong>RAAS_{{ sel_month }}.csv</strong>
+            📄 Arquivo: <strong>{% if por_unidade %}RAAS_{{ sel_month | replace('-', '') }}_por_unidade.zip (um CSV por unidade){% else %}RAAS_{{ sel_month }}.csv{% endif %}</strong>
         </div>
         {% if user.role == 'admin' %}
         <button class="btn btn-outline btn-lg" onclick="downloadCSV()">⬇️ Baixar CSV</button>
