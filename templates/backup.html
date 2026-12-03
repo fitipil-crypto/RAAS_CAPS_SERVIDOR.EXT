@@ -63,6 +63,28 @@
 </div>
 {% endif %}
 {% if user.role == 'admin' %}
+<div class="card" id="fdbCard">
+    <div class="card-body" style="padding:28px;">
+        <h2>Restaurar do RAAS do DATASUS (.FDB)</h2>
+        <p style="color:var(--muted);">Traz pacientes, profissionais, procedimentos e atendimentos do banco do RAAS do Ministério (<code>BDRAAS.FDB</code>, na pasta de instalação do RAAS) para a unidade selecionada na barra superior.</p>
+        <div style="background:var(--secondary-light);border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px;color:#065f46;">
+            ✓ Nada é apagado: o conteúdo é somado à unidade. O que já está cadastrado ou lançado é pulado (paciente pelo CNS/CPF, profissional pelo CNS/CPF, procedimento pelo código SIGTAP, atendimento pelo paciente + procedimento + data + profissional).
+            O <code>BDRAASTAB.FDB</code> não precisa ser enviado.
+        </div>
+        <input type="file" id="fdbInput" accept=".fdb,.FDB" style="display:none;" onchange="fdbAnalisar(event)">
+        <button class="btn btn-outline btn-lg" id="btnFdb" onclick="document.getElementById('fdbInput').click()">📁 Selecionar BDRAAS.FDB</button>
+        <div class="progress-wrap" id="fdbProgress" hidden>
+            <div class="progress-info">
+                <span id="fdbLabel">Enviando arquivo…</span>
+                <strong id="fdbPct">0%</strong>
+            </div>
+            <div class="progress-track" id="fdbTrack"><div class="progress-fill" id="fdbFill"></div></div>
+        </div>
+        <div id="fdbPrevia" class="fdb-previa" hidden></div>
+    </div>
+</div>
+{% endif %}
+{% if user.role == 'admin' %}
 <div class="card" id="backupAutoCard">
     <div class="card-body" style="padding:28px;">
         <div class="bka-topo">
@@ -281,6 +303,117 @@ function handleRestore(e) {
     xhr.send(formData);
 }
 
+// ── Restauração do RAAS do DATASUS (.FDB) ────────────────────────────────
+(function () {
+    if (!document.getElementById('fdbCard')) return;
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+    let arquivo = null;
+
+    function enviar(url, campos, rotuloServidor) {
+        return new Promise((resolve, reject) => {
+            const fd = new FormData();
+            fd.append('file', arquivo);
+            Object.entries(campos || {}).forEach(([k, v]) => fd.append(k, v));
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', url);
+            xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable) setProgress('fdb', (e.loaded / e.total) * 100,
+                    `Enviando arquivo… ${formatBytes(e.loaded)} de ${formatBytes(e.total)}`);
+            };
+            xhr.upload.onload = () => setProgress('fdb', null, rotuloServidor);
+            xhr.onload = () => {
+                let corpo = {};
+                try { corpo = JSON.parse(xhr.responseText); } catch (erro) { /* sem JSON */ }
+                if (xhr.status === 200) resolve(corpo);
+                else reject(new Error(typeof corpo.detail === 'string' ? corpo.detail : 'Não foi possível ler o arquivo.'));
+            };
+            xhr.onerror = () => reject(new Error('Falha de conexão ao enviar o arquivo'));
+            xhr.send(fd);
+        });
+    }
+
+    const LINHAS = [
+        ['pacientes', '👥 Pacientes'],
+        ['profissionais', '👨‍⚕️ Profissionais'],
+        ['procedimentos', '📋 Procedimentos'],
+        ['registros', '📝 Atendimentos (ações RAAS)'],
+    ];
+
+    function tabela(r) {
+        return `<table class="fdb-tabela"><thead><tr><th></th><th>No arquivo</th><th>Novos (serão cadastrados)</th><th>Já cadastrados (pulados)</th></tr></thead><tbody>` +
+            LINHAS.map(([k, rot]) => `<tr><td>${rot}</td><td>${r.arquivo[k]}</td><td><strong>${r.novos[k]}</strong></td><td>${r.ja_existentes[k]}</td></tr>`).join('') +
+            '</tbody></table>';
+    }
+
+    function desenharPrevia(r) {
+        const box = document.getElementById('fdbPrevia');
+        const a = r.arquivo;
+        const total = Object.values(r.novos).reduce((x, y) => x + y, 0);
+        const destino = r.unidade ? `${esc(r.unidade.nome)} (CNES ${esc(r.unidade.cnes)})` : 'sistema (sem unidades cadastradas)';
+        box.innerHTML = `
+            <div class="fdb-cab">Arquivo do CNES <strong>${esc(a.cnes || '—')}</strong>${a.sigla ? ' · ' + esc(a.sigla) : ''}
+                ${a.competencias.length ? ' · competência(s) ' + a.competencias.map(esc).join(', ') : ''}<br>
+                Destino: <strong>${destino}</strong></div>
+            ${r.aviso_cnes ? `<div class="fdb-aviso">⚠️ ${esc(r.aviso_cnes)}</div>` : ''}
+            ${tabela(r)}
+            ${r.ignorados ? `<div class="fdb-nota">${r.ignorados} ação(ões) sem atendimento ou paciente ligado serão ignoradas.</div>` : ''}
+            ${r.avisos.length ? `<details class="fdb-nota"><summary>${r.avisos.length} aviso(s)</summary>${r.avisos.map((x) => `<div>${esc(x)}</div>`).join('')}</details>` : ''}
+            <div class="fdb-acoes">
+                ${total ? `<button class="btn btn-primary" id="fdbConfirmar">⬆️ Importar ${total} item(ns) novos</button>`
+                        : '<span class="fdb-nota">Tudo o que está no arquivo já está cadastrado nesta unidade.</span>'}
+                <button class="btn btn-ghost" id="fdbCancelar">Cancelar</button>
+            </div>`;
+        box.hidden = false;
+        document.getElementById('fdbCancelar').onclick = () => { box.hidden = true; arquivo = null; };
+        const conf = document.getElementById('fdbConfirmar');
+        if (conf) conf.onclick = () => importar(r);
+    }
+
+    async function importar(previa) {
+        let aceitar = false;
+        if (previa.aviso_cnes) {
+            if (!confirm(previa.aviso_cnes + '\n\nImportar mesmo assim para esta unidade?')) return;
+            aceitar = true;
+        }
+        const btn = document.getElementById('fdbConfirmar');
+        btn.disabled = true;
+        try {
+            const r = await enviar('/api/backup/fdb/importar', { aceitar_cnes_diferente: aceitar }, 'Importando dados no servidor…');
+            setProgress('fdb', 100, 'Importação concluída — recarregando…', 'done');
+            document.getElementById('fdbPrevia').innerHTML = '<div class="fdb-cab">✅ Importado:</div>' + tabela(r);
+            showToast('Dados do RAAS importados com sucesso', 'success');
+            setTimeout(() => location.reload(), 2500);
+        } catch (e) {
+            btn.disabled = false;
+            setProgress('fdb', 100, e.message, 'error');
+            showToast(e.message, 'error');
+        }
+    }
+
+    window.fdbAnalisar = async (e) => {
+        const input = e.target;
+        arquivo = input.files[0];
+        input.value = '';
+        if (!arquivo) return;
+        const btn = document.getElementById('btnFdb');
+        btn.disabled = true;
+        document.getElementById('fdbPrevia').hidden = true;
+        setProgress('fdb', 0, `Enviando ${arquivo.name} (${formatBytes(arquivo.size)})…`);
+        try {
+            const r = await enviar('/api/backup/fdb/analisar', {}, 'Lendo o banco do RAAS…');
+            setProgress('fdb', 100, 'Arquivo lido — confira antes de importar', 'done');
+            desenharPrevia(r);
+        } catch (err) {
+            setProgress('fdb', 100, err.message, 'error');
+            showToast(err.message, 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    };
+})();
+
 // ── Backup automático ────────────────────────────────────────────────────
 (function () {
     const card = document.getElementById('backupAutoCard');
@@ -479,6 +612,15 @@ function handleRestore(e) {
 .bka-rede-item small { display: block; color: var(--muted); font-size: 12px; font-family: monospace; }
 .bka-rede-msg { padding: 18px; text-align: center; color: var(--muted); }
 .bka-rede-aviso { padding: 10px 12px; border-radius: 8px; background: var(--warning-light); color: #92400e; font-size: 13px; }
+.fdb-previa { margin-top: 16px; }
+.fdb-cab { font-size: 14px; margin-bottom: 10px; line-height: 1.6; }
+.fdb-aviso { padding: 10px 12px; border-radius: 8px; background: var(--warning-light); color: #92400e; font-size: 13px; margin-bottom: 10px; }
+.fdb-tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
+.fdb-tabela th, .fdb-tabela td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; }
+.fdb-tabela th:first-child, .fdb-tabela td:first-child { text-align: left; }
+.fdb-tabela th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.fdb-nota { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.fdb-acoes { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 @media (max-width: 900px) { .bka-grade { grid-template-columns: 1fr; } .bka-destino { flex-wrap: wrap; } }
 </style>
 {% endblock %}

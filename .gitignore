@@ -33,3 +33,8 @@ backup_do_banco_local.json
 # Volume local do banco em docker-compose
 data/
 .env.prod
+
+# Bancos Firebird do RAAS/DATASUS (dados reais de pacientes — LGPD)
+dados_fdb/
+*.fdb
+*.FDB
