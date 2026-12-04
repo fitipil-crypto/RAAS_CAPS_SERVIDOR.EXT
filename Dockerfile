@@ -1,5 +1,5 @@
 # Imagem de produção do RAAS-CAPS (edição servidor).
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Não gerar .pyc e não bufferizar a saída: o log aparece no `docker logs` na hora.
 ENV PYTHONDONTWRITEBYTECODE=1 \
