@@ -12,6 +12,9 @@ versão, renomeie essa seção para o número e a data, e marque o commit com
 ## [Não lançado]
 
 ### Adicionado
+- Tutorial **Restaurar do RAAS do DATASUS (.FDB)**, e a "Dica fundamental" dos
+  Tutoriais passou a indicar essa restauração como o primeiro caminho para
+  trazer os dados do RAAS3 para a unidade.
 - Tela **Faturamento (todas as unidades)** (menu RAAS), só para admin e gestor:
   mostra a produção de cada CAPS na competência e baixa de uma vez os arquivos
   RAAS de todos os CAPS, separados por CNES, num `.zip`. Vale qualquer que seja

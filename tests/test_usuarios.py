@@ -203,3 +203,11 @@ def test_pagina_acesso_mostra_coluna_ajuda_para_admin(auth_client):
     html = auth_client.get("/acesso").text
     assert "alternarAjuda" in html
     assert "ajudaEmLote" in html
+
+
+def test_tutorial_explica_a_restauracao_do_fdb(auth_client):
+    html = auth_client.get("/tutoriais").text
+    assert 'id="restaurar-fdb"' in html
+    assert 'href="#restaurar-fdb"' in html  # índice e dica fundamental
+    assert "restaurando a partir do RAAS3 do DATASUS (.FDB)" in html
+    assert "BDRAASTAB.FDB" in html
