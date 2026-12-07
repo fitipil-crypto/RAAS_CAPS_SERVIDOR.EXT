@@ -184,8 +184,8 @@ def test_tela_de_grupos_abre_e_fecha_grupo_e_paciente(auth_client, base):
 
 
 def test_tela_de_grupos_colore_atendimentos_como_registros(auth_client, base):
-    """Mesmo padrão de cores dos Registros RAAS: 2+ atendimentos seguidos do
-    mesmo procedimento ficam rosa; do mesmo profissional, amarelo."""
+    """Mesmos blocos dos Registros RAAS: 2+ atendimentos seguidos da mesma ação
+    (profissionais diferentes) formam um bloco de ação."""
     outro = auth_client.post("/api/profissionais/", json={
         "name": "OUTRO PROFISSIONAL", "cns": "700000000000102", "cbo": "225125",
     }).json()
@@ -198,8 +198,8 @@ def test_tela_de_grupos_colore_atendimentos_como_registros(auth_client, base):
     assert resp.status_code == 200, resp.text
 
     html = auth_client.get("/grupos", params={"month": "2026-11"}).text
-    # Mesmo procedimento com dois profissionais: bloco rosa de 2 linhas.
-    assert html.count('<li class="reg-proc-rosa">') == 2
+    # Mesma ação com dois profissionais: um bloco de ação de 2 linhas.
+    assert html.count('<li class="reg-proc-vermelho">') == 2
     assert "gr-legenda" in html
 
 

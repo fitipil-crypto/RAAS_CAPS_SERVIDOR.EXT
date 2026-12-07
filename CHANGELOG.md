@@ -48,6 +48,10 @@ versão, renomeie essa seção para o número e a data, e marque o commit com
 ### Alterado
 - Os índices de consulta por unidade passaram da lista `_INDICES` do
   `database.py` para os próprios modelos (`__table_args__`).
+- Cores da lista de Registros RAAS: uma sequência da mesma ação com
+  profissionais diferentes fica vermelho/azul; uma do mesmo profissional com
+  ações diferentes, rosa/amarelo. Uma linha isolada fica branca. Cada dia forma
+  as suas próprias sequências, e as cores alternam de um dia para o outro.
 
 ### Corrigido
 - Com uma única unidade cadastrada, a restauração em "Todas as unidades" grava

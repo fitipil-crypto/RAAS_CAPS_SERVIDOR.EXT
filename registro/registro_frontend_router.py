@@ -22,15 +22,20 @@ from sistema.templates import templates
 router = APIRouter(tags=["Frontend - Registros"])
 
 # ── Cor de fundo das linhas da lista de atendimentos ──
-# Dentro de um mesmo dia, 2+ lançamentos seguidos do mesmo profissional formam um
-# bloco e pintam a linha (amarelo/azul); a mesma regra vale para o procedimento
-# (rosa/vermelho). O profissional tem prioridade quando a linha cai nos dois, e o
-# que sobra do bloco de procedimento só é pintado se ficarem 2+ linhas seguidas
-# sem cor — lançamento sozinho nunca fica colorido. A alternância corre pela lista
-# inteira, sem reiniciar a cada data, para o último bloco de um dia e o primeiro
-# do dia seguinte nunca saírem na mesma cor.
-CORES_PROFISSIONAL = ("reg-bloco-amarelo", "reg-bloco-azul")
-CORES_PROCEDIMENTO = ("reg-proc-rosa", "reg-proc-vermelho")
+# Cores dos atendimentos de cada paciente, para ler a lista de relance:
+#
+# * mesmo PROFISSIONAL em 2+ linhas seguidas (ações diferentes): rosa/amarelo;
+# * mesma AÇÃO (procedimento) em 2+ linhas seguidas (profissionais
+#   diferentes): vermelho/azul;
+# * linha isolada (1 ação ou 1 profissional sozinho): branca.
+#
+# Cada dia forma as suas próprias sequências: a mudança de data fecha o bloco.
+# O profissional tem prioridade quando a linha cai nos dois, e o que sobra do
+# bloco de ação só é pintado se ficarem 2+ linhas seguidas sem cor. Cada tipo
+# alterna as suas duas cores a cada bloco, pela lista inteira (sem reiniciar a
+# cada data), para dois dias vizinhos nunca saírem na mesma cor.
+CORES_PROFISSIONAL = ("reg-prof-rosa", "reg-prof-amarelo")
+CORES_PROCEDIMENTO = ("reg-proc-vermelho", "reg-proc-azul")
 
 
 def _valor(registro, campo):
@@ -42,7 +47,8 @@ def _valor(registro, campo):
 
 def _trechos_seguidos(registros, campo):
     """Trechos de registros vizinhos com a mesma data e o mesmo valor em `campo`,
-    como (valor, posições), na ordem em que aparecem na lista."""
+    como (valor, posições), na ordem em que aparecem na lista. A data entra na
+    chave para cada dia formar a sua própria sequência (e a sua cor)."""
     trechos = []
     for i, r in enumerate(registros):
         chave = (_valor(r, "service_date"), _valor(r, campo))

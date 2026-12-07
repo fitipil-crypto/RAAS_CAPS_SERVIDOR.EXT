@@ -377,13 +377,24 @@ def _cores_das_linhas(html, data):
     """Cor de fundo de cada linha da lista, na ordem em que aparecem naquela data."""
     import re
     classes = {
-        "amarelo": "reg-bloco-amarelo", "azul": "reg-bloco-azul",
-        "rosa": "reg-proc-rosa", "vermelho": "reg-proc-vermelho",
+        "rosa": "reg-prof-rosa", "amarelo": "reg-prof-amarelo",
+        "vermelho": "reg-proc-vermelho", "azul": "reg-proc-azul",
     }
     cores = []
     for tr in re.findall(rf'<tr data-date="{data}"[^>]*>', html):
         cores.append(next((cor for cor, cls in classes.items() if cls in tr), "branco"))
     return cores
+
+
+def _cores(linhas):
+    """Cores calculadas para uma lista de (data, profissional, ação)."""
+    from registro.registro_frontend_router import cores_das_linhas
+    nomes = {
+        "reg-prof-rosa": "rosa", "reg-prof-amarelo": "amarelo",
+        "reg-proc-vermelho": "vermelho", "reg-proc-azul": "azul", "": "branco",
+    }
+    registros = [{"service_date": d, "professional_id": prof, "procedure_id": proc} for d, prof, proc in linhas]
+    return [nomes[c] for c in cores_das_linhas(registros)]
 
 
 def _lancar(auth_client, base_ids, data, lancamentos):
@@ -411,92 +422,82 @@ def cenario_cores(auth_client, base_ids):
     }
 
 
-def test_blocos_de_profissional_pintam_a_linha_de_amarelo_e_azul(auth_client, base_ids, cenario_cores):
-    """Na mesma data, 2+ lançamentos seguidos de um profissional pintam a linha,
-    alternando amarelo e azul a cada bloco. Atendimento isolado fica branco e não
-    entra na alternância, que segue correndo de um dia para o outro."""
+def test_mesma_acao_com_profissionais_diferentes_e_vermelho_e_azul():
+    """Ex.: evento com 3 profissionais em duas ações: cada ação é um bloco."""
+    d = "2026-11-01"
+    assert _cores([
+        (d, "aline", "praticas"), (d, "camila", "praticas"), (d, "jose", "praticas"),
+        (d, "aline", "reabilitacao"), (d, "camila", "reabilitacao"), (d, "jose", "reabilitacao"),
+    ]) == ["vermelho"] * 3 + ["azul"] * 3
+
+
+def test_mesmo_profissional_com_acoes_diferentes_e_rosa_e_amarelo():
+    """Ex.: cada profissional lança 3 ações; o acolhimento sozinho fica branco."""
+    assert _cores([
+        ("2026-10-28", "maria", "acolhimento"),
+        ("2026-10-20", "thais", "praticas"), ("2026-10-20", "thais", "corporais"), ("2026-10-20", "thais", "grupo"),
+        ("2026-10-20", "jessica", "praticas"), ("2026-10-20", "jessica", "corporais"), ("2026-10-20", "jessica", "grupo"),
+        ("2026-10-20", "izabel", "praticas"), ("2026-10-20", "izabel", "corporais"), ("2026-10-20", "izabel", "grupo"),
+    ]) == ["branco"] + ["rosa"] * 3 + ["amarelo"] * 3 + ["rosa"] * 3
+
+
+def test_cada_dia_e_uma_sequencia_com_a_sua_cor():
+    """A mesma ação em dois dias seguidos da lista não vira um bloco só: cada
+    dia é uma sequência e as cores alternam de um dia para o outro."""
+    profs = ["thais", "jessica", "izabel", "jose", "camila", "aline"]
+    assert _cores(
+        [("2026-10-26", p, "individual") for p in profs]
+        + [("2026-10-20", p, "individual") for p in profs]
+        + [("2026-10-15", "izabel", "reabilitacao"), ("2026-10-15", "jose", "reabilitacao")]
+        + [("2026-10-14", "aline", "acolhimento")]
+    ) == ["vermelho"] * 6 + ["azul"] * 6 + ["vermelho"] * 2 + ["branco"]
+
+
+def test_sequencia_nao_passa_de_um_dia_para_o_outro():
+    """Uma linha em cada dia, mesmo com o mesmo profissional ou ação, é isolada."""
+    assert _cores([
+        ("2026-11-30", "thais", "individual"), ("2026-11-29", "thais", "familiar"),
+        ("2026-11-28", "camila", "domiciliar"), ("2026-11-27", "larissa", "domiciliar"),
+    ]) == ["branco"] * 4
+
+
+def test_linha_isolada_fica_branca():
+    assert _cores([
+        ("2026-11-10", "a", "p1"), ("2026-11-10", "b", "p2"), ("2026-11-09", "c", "p3"),
+    ]) == ["branco", "branco", "branco"]
+
+
+def test_cada_tipo_alterna_as_suas_cores():
+    """Blocos de profissional e de ação têm alternâncias independentes; uma
+    linha isolada no meio não consome cor."""
+    d = "2026-11-10"
+    assert _cores([
+        (d, "a", "p1"), (d, "a", "p2"),          # profissional: rosa
+        (d, "b", "p3"), (d, "c", "p3"),          # ação: vermelho
+        (d, "x", "p9"),                          # isolada
+        (d, "d", "p4"), (d, "d", "p5"),          # profissional: amarelo
+        (d, "e", "p6"), (d, "f", "p6"),          # ação: azul
+    ]) == ["rosa", "rosa", "vermelho", "vermelho", "branco", "amarelo", "amarelo", "azul", "azul"]
+
+
+def test_profissional_tem_prioridade_e_sobra_de_acao_precisa_de_2_linhas():
+    d = "2026-11-10"
+    # Sobram duas linhas da ação p2 depois do bloco do profissional a: viram bloco.
+    assert _cores([(d, "a", "p1"), (d, "a", "p2"), (d, "b", "p2"), (d, "c", "p2")]) == \
+        ["rosa", "rosa", "vermelho", "vermelho"]
+    # Sobra uma só: fica branca.
+    assert _cores([(d, "a", "p1"), (d, "a", "p2"), (d, "b", "p2")]) == ["rosa", "rosa", "branco"]
+
+
+def test_lista_de_registros_pinta_as_linhas(auth_client, base_ids, cenario_cores):
+    """A página aplica as classes: mesma ação com profissionais diferentes."""
     c = cenario_cores
-    # A lista sai da data mais recente para a mais antiga: 13, 12, 11 e 10.
-    # O dia 13 tem um único bloco, então vira a cor para o dia seguinte da lista.
-    _lancar(auth_client, base_ids, "2026-03-13", [
-        (c["prof1"], c["proc1"]), (c["prof1"], c["proc2"]),
-    ])
-    # Isolado no meio: fica branco sem consumir cor, e o bloco seguinte alterna.
-    _lancar(auth_client, base_ids, "2026-03-12", [
-        (c["prof1"], c["proc1"]), (c["prof1"], c["proc2"]),
-        (c["prof2"], c["proc3"]),
-        (c["prof3"], c["proc1"]), (c["prof3"], c["proc2"]),
-    ])
-    _lancar(auth_client, base_ids, "2026-03-11", [
-        (c["prof2"], c["proc1"]), (c["prof2"], c["proc2"]),
-        (c["prof1"], c["proc1"]), (c["prof1"], c["proc2"]),
-    ])
     _lancar(auth_client, base_ids, "2026-03-10", [
-        (c["prof1"], c["proc1"]), (c["prof1"], c["proc2"]),
-        (c["prof2"], c["proc1"]), (c["prof2"], c["proc2"]),
-        (c["prof1"], c["proc3"]),
+        (c["prof1"], c["proc1"]), (c["prof2"], c["proc1"]), (c["prof3"], c["proc1"]),
+        (c["prof1"], c["proc2"]), (c["prof2"], c["proc2"]), (c["prof3"], c["proc2"]),
     ])
-
     html = auth_client.get("/registros", params={"month": "2026-03"}).text
-    assert _cores_das_linhas(html, "2026-03-13") == ["amarelo", "amarelo"]
-    # O dia 13 terminou no amarelo, então o 12 começa no azul.
-    assert _cores_das_linhas(html, "2026-03-12") == ["azul", "azul", "branco", "amarelo", "amarelo"]
-    assert _cores_das_linhas(html, "2026-03-11") == ["azul", "azul", "amarelo", "amarelo"]
-    assert _cores_das_linhas(html, "2026-03-10") == ["azul", "azul", "amarelo", "amarelo", "branco"]
-
-
-def test_blocos_de_procedimento_pintam_a_linha_de_rosa_e_vermelho(auth_client, base_ids, cenario_cores):
-    """Na mesma data, 2+ lançamentos seguidos do mesmo procedimento pintam a linha
-    de rosa e vermelho claro, seguindo as mesmas regras do bloco de profissional —
-    inclusive a alternância que continua de um dia para o outro. Aqui os
-    profissionais se alternam, então nenhum bloco de profissional se forma."""
-    c = cenario_cores
-    _lancar(auth_client, base_ids, "2026-03-13", [
-        (c["prof1"], c["proc1"]), (c["prof2"], c["proc1"]),
-    ])
-    _lancar(auth_client, base_ids, "2026-03-12", [
-        (c["prof1"], c["proc1"]), (c["prof2"], c["proc1"]),
-        (c["prof1"], c["proc2"]),
-        (c["prof2"], c["proc3"]), (c["prof1"], c["proc3"]),
-    ])
-    _lancar(auth_client, base_ids, "2026-03-11", [
-        (c["prof1"], c["proc2"]), (c["prof2"], c["proc2"]),
-        (c["prof1"], c["proc1"]), (c["prof2"], c["proc1"]),
-    ])
-    _lancar(auth_client, base_ids, "2026-03-10", [
-        (c["prof1"], c["proc1"]), (c["prof2"], c["proc1"]),
-        (c["prof1"], c["proc2"]), (c["prof2"], c["proc2"]),
-        (c["prof1"], c["proc3"]),
-    ])
-
-    html = auth_client.get("/registros", params={"month": "2026-03"}).text
-    assert _cores_das_linhas(html, "2026-03-13") == ["rosa", "rosa"]
-    # O dia 13 terminou no rosa, então o 12 começa no vermelho.
-    assert _cores_das_linhas(html, "2026-03-12") == ["vermelho", "vermelho", "branco", "rosa", "rosa"]
-    assert _cores_das_linhas(html, "2026-03-11") == ["vermelho", "vermelho", "rosa", "rosa"]
-    assert _cores_das_linhas(html, "2026-03-10") == ["vermelho", "vermelho", "rosa", "rosa", "branco"]
-
-
-def test_bloco_de_procedimento_so_pinta_o_que_sobra_se_sobrarem_2_linhas(auth_client, base_ids, cenario_cores):
-    """O profissional tem prioridade quando a linha cai nos dois blocos. O que
-    sobra do bloco de procedimento só é pintado se ficarem 2+ linhas seguidas sem
-    cor — se sobrar uma só, ela fica branca, porque um lançamento sozinho nunca
-    aparece colorido."""
-    c = cenario_cores
-    # Sobram duas linhas de proc2 depois do bloco do prof1: elas viram rosa.
-    _lancar(auth_client, base_ids, "2026-03-11", [
-        (c["prof1"], c["proc1"]), (c["prof1"], c["proc2"]),
-        (c["prof2"], c["proc2"]), (c["prof3"], c["proc2"]),
-    ])
-    # Aqui sobra só uma linha de proc2: fica branca.
-    _lancar(auth_client, base_ids, "2026-03-10", [
-        (c["prof1"], c["proc1"]), (c["prof1"], c["proc2"]),
-        (c["prof2"], c["proc2"]),
-    ])
-
-    html = auth_client.get("/registros", params={"month": "2026-03"}).text
-    assert _cores_das_linhas(html, "2026-03-11") == ["amarelo", "amarelo", "rosa", "rosa"]
-    assert _cores_das_linhas(html, "2026-03-10") == ["azul", "azul", "branco"]
+    assert _cores_das_linhas(html, "2026-03-10") == ["vermelho"] * 3 + ["azul"] * 3
 
 
 def test_registro_de_grupo_grava_tipo_grupo(auth_client, base_ids):

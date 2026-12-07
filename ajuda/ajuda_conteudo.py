@@ -87,6 +87,7 @@ SECOES = [
             "Abra **Registros RAAS** e escolha a **competência** no topo. Só essa competência é exibida e aceita lançamentos.",
             "Todo lançamento novo — um atendimento ou vários, soltos ou num grupo — é feito em **⚡ Digitação RAAS** (veja o próximo tutorial).",
             "Os atendimentos aparecem agrupados por paciente: clique no nome para abrir a lista.",
+            "As cores ajudam a ler a lista: em cada dia, **vermelho e azul** marcam uma sequência da **mesma ação** com profissionais diferentes; **rosa e amarelo**, uma sequência do **mesmo profissional** com ações diferentes. As cores se alternam a cada sequência (dias diferentes nunca ficam na mesma cor), e uma linha isolada fica **branca**.",
             "Use ✏️ para **corrigir** um atendimento já lançado (data, paciente, profissional, procedimento, quantidade). 🗑 exclui, só o administrador.",
         ],
         "dica": "O sistema recusa um atendimento repetido (mesma data, paciente, profissional e procedimento) e datas fora da competência.",

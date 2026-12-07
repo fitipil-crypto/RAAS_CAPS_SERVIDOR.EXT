@@ -518,14 +518,16 @@ select.input-invalid { border-color: var(--danger); background: #fff7f7; }
    escolhido sempre possa subir até o topo da tela. */
 body.reg-modal-aberto .main-content { padding-bottom: 100vh; }
 .registro-group tbody tr { background: #fff; }
-.registro-group tbody tr.reg-bloco-amarelo { background: #fff2cc; }
-.registro-group tbody tr.reg-bloco-amarelo:hover { background: #ffe8a8; }
-.registro-group tbody tr.reg-bloco-azul { background: #dbeafe; }
-.registro-group tbody tr.reg-bloco-azul:hover { background: #bfdbfe; }
-.registro-group tbody tr.reg-proc-rosa { background: #fbcfe8; }
-.registro-group tbody tr.reg-proc-rosa:hover { background: #f9a8d4; }
+/* Mesmo profissional, ações diferentes: rosa / amarelo (registro_frontend_router). */
+.registro-group tbody tr.reg-prof-rosa { background: #fbcfe8; }
+.registro-group tbody tr.reg-prof-rosa:hover { background: #f9a8d4; }
+.registro-group tbody tr.reg-prof-amarelo { background: #fff2cc; }
+.registro-group tbody tr.reg-prof-amarelo:hover { background: #ffe8a8; }
+/* Mesma ação, profissionais diferentes: vermelho / azul. */
 .registro-group tbody tr.reg-proc-vermelho { background: #fecaca; }
 .registro-group tbody tr.reg-proc-vermelho:hover { background: #fca5a5; }
+.registro-group tbody tr.reg-proc-azul { background: #dbeafe; }
+.registro-group tbody tr.reg-proc-azul:hover { background: #bfdbfe; }
 .data-table-compact td { padding: 4px 12px; font-size: 12px; }
 .data-table-compact .badge { font-size: 10px; padding: 1px 6px; }
 .data-table-compact .btn-sm { padding: 2px 6px; font-size: 11px; }

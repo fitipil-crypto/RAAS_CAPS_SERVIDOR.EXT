@@ -39,9 +39,9 @@ def page_grupos(request: Request, month: str = Query(None), db: Session = Depend
     profissionais = {}
     for grupo in grupos:
         for paciente in grupo["pacientes"]:
-            # Mesmo padrão de cores da lista de Registros RAAS: 2+ atendimentos
-            # seguidos do mesmo profissional (amarelo/azul) ou do mesmo
-            # procedimento (rosa/vermelho) formam um bloco colorido.
+            # Mesmos blocos da lista de Registros RAAS (2+ atendimentos seguidos
+            # do mesmo profissional ou da mesma ação), na paleta da tela de
+            # Grupos (azul claro / amarelo claro, ver grupos.html).
             for registro, cor in zip(paciente["registros"], cores_das_linhas(paciente["registros"])):
                 registro["cor_linha"] = cor
             for registro in paciente["registros"]:
