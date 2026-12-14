@@ -208,7 +208,7 @@
                 <div id="loteProfs" class="lote-chips"></div>
             </div>
             <div class="form-group" style="position:relative;">
-                <label>Procedimentos * {{ info("Até 5 procedimentos. Cada um é lançado para todos os pacientes do lote. O atendimento em grupo (03.01.08.021-6) só entra pelo 👥 Lançar grupo, e já vem escolhido.") }} <span class="lote-dica">(até 5)</span></label>
+                <label>Procedimentos * {{ info("Até 5 procedimentos. Cada um é lançado para todos os pacientes do lote. O atendimento em grupo (03.01.08.021-6) só entra pelo 👥 Lançar grupo, e já vem escolhido. Dentro de um grupo só são aceitos: 03.01.08.022-4 Atendimento Familiar, 03.01.08.027-5 Práticas Corporais, 03.01.08.028-3 Práticas Expressivas e Comunicativas e 03.01.08.034-8 Ações de Reabilitação Psicossocial.") }} <span class="lote-dica">(até 5)</span></label>
                 <input type="text" id="loteProc" class="ac" data-kind="proc" placeholder="Buscar procedimento..." autocomplete="off" spellcheck="false">
                 <div id="loteProcs" class="lote-chips"></div>
             </div>
@@ -339,6 +339,7 @@ const PROCEDIMENTOS_DATA = [
 ];
 
 const LOTE_MAX_PROFS = {{ lote_max_profs }};
+const LOTE_PROCS_GRUPO = {{ lote_procs_grupo | tojson }};
 
 const PROFISSIONAIS_DATA = [
     {% for p in active_profissionais %}

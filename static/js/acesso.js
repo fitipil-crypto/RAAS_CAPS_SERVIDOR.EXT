@@ -1,3 +1,15 @@
+// O servidor responde `detail` como texto (regra de negócio) ou, quando a
+// validação do formulário falha (422), como lista de erros. As duas formas
+// viram uma frase legível — antes a lista aparecia como "[object Object]".
+function mensagemDeErro(err, padrao) {
+    const d = err && err.detail;
+    if (typeof d === 'string') return d;
+    if (Array.isArray(d) && d.length) {
+        return d.map((e) => String(e.msg || '').replace(/^Value error, /, '')).filter(Boolean).join(' ') || padrao;
+    }
+    return padrao;
+}
+
 // Controle de Acesso — Usuários
 function openModal(id = null) {
     document.getElementById('userModal').style.display = 'flex';
@@ -40,7 +52,7 @@ async function saveUser(e) {
             body: JSON.stringify(data)
         });
         if (resp.ok) { showToast('Usuário atualizado'); closeModal(); setTimeout(() => location.reload(), 800); }
-        else { const err = await resp.json().catch(() => ({})); showToast(err.detail || 'Erro ao atualizar', 'error'); }
+        else { const err = await resp.json().catch(() => ({})); showToast(mensagemDeErro(err, 'Erro ao atualizar'), 'error'); }
     } else {
         const resp = await fetch('/api/usuarios/', {
             method: 'POST',
@@ -48,7 +60,7 @@ async function saveUser(e) {
             body: JSON.stringify(data)
         });
         if (resp.ok) { showToast('Usuário criado'); closeModal(); setTimeout(() => location.reload(), 800); }
-        else { const err = await resp.json(); showToast(err.detail || 'Erro ao criar', 'error'); }
+        else { const err = await resp.json().catch(() => ({})); showToast(mensagemDeErro(err, 'Erro ao criar'), 'error'); }
     }
 }
 
@@ -56,7 +68,7 @@ async function deleteUser(id) {
     if (!confirm('Excluir este usuário? Esta ação não pode ser desfeita.')) return;
     const resp = await fetch(`/api/usuarios/${id}`, { method: 'DELETE' });
     if (resp.ok) { showToast('Usuário excluído'); setTimeout(() => location.reload(), 800); }
-    else { const err = await resp.json(); showToast(err.detail || 'Erro', 'error'); }
+    else { const err = await resp.json().catch(() => ({})); showToast(mensagemDeErro(err, 'Erro'), 'error'); }
 }
 
 function changePassword(userId, userName) {
@@ -90,7 +102,7 @@ async function savePassword(e) {
         body: JSON.stringify(data)
     });
     if (resp.ok) { showToast('Senha alterada'); closePassModal(); }
-    else { const err = await resp.json(); showToast(err.detail || 'Erro', 'error'); }
+    else { const err = await resp.json().catch(() => ({})); showToast(mensagemDeErro(err, 'Erro'), 'error'); }
 }
 
 const currentUserId = document.querySelector('.user-badge')?.dataset?.userId || '';

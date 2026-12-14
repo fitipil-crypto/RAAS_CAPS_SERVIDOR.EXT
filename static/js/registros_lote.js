@@ -5,12 +5,19 @@
     const MAX_PROCS = 5;
     const MAX_SUGESTOES = 50;
     const MAX_PESSOAS_GRUPO = 30; // igual ao limite do schema do grupo
-    // Até 5 profissionais por lançamento (10 para o administrador), definido pelo servidor.
-    const MAX_PROFS = typeof LOTE_MAX_PROFS === 'number' ? LOTE_MAX_PROFS : 5;
+    // Até 7 profissionais por lançamento (10 para o administrador), definido pelo servidor.
+    const MAX_PROFS = typeof LOTE_MAX_PROFS === 'number' ? LOTE_MAX_PROFS : 7;
     const AUTH_PROC_CODE = '03.01.08.038-0';
     // 03.01.08.021-6: o atendimento em grupo só entra pelo "Lançar grupo", já escolhido.
     const PROC_GRUPO = PROCEDIMENTOS_DATA.find((p) => String(p.code || '').replace(/\D/g, '') === '0301080216') || null;
     const ehProcGrupo = (id) => !!PROC_GRUPO && id === PROC_GRUPO.id;
+    // Procedimentos aceitos dentro de um grupo (lista definida pelo servidor).
+    const MSG_PROC_INCOMPATIVEL_GRUPO = 'Procedimento não compatível com atendimento em grupo';
+    const CODIGOS_GRUPO = new Set(typeof LOTE_PROCS_GRUPO !== 'undefined' ? LOTE_PROCS_GRUPO : []);
+    const compativelComGrupo = (id) => {
+        const p = PROCEDIMENTOS_DATA.find((x) => x.id === id);
+        return !!p && CODIGOS_GRUPO.has(String(p.code || '').replace(/\D/g, ''));
+    };
 
     const modal = document.getElementById('loteModal');
     if (!modal) return;
@@ -205,6 +212,7 @@
         procInput.value = '';
         procInput.dataset.id = '';
         if (procs.length >= MAX_PROCS) { showToast(`Máximo de ${MAX_PROCS} procedimentos por lote`, 'error'); return; }
+        if (grupoAtivo && !compativelComGrupo(item.id)) { showToast(MSG_PROC_INCOMPATIVEL_GRUPO, 'error'); return; }
         if (!procs.some((p) => p.id === item.id)) procs.push({ id: item.id, label: item.label });
         desenharProcs();
     }
@@ -258,6 +266,12 @@
     function aplicarProcDoGrupo() {
         if (!PROC_GRUPO) return;
         const tem = procs.some((x) => ehProcGrupo(x.id));
+        if (grupoAtivo) {
+            // Ao entrar num grupo, sai o que não pode ser lançado em grupo.
+            const antes = procs.length;
+            procs = procs.filter((x) => compativelComGrupo(x.id));
+            if (procs.length < antes) showToast(`${MSG_PROC_INCOMPATIVEL_GRUPO}: removido do lançamento`, 'error');
+        }
         if (grupoAtivo && !tem) {
             procs.unshift({ id: PROC_GRUPO.id, label: PROC_GRUPO.label });
             procs = procs.slice(0, MAX_PROCS);

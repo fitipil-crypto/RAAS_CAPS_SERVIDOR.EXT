@@ -308,16 +308,67 @@ def test_lote_com_varios_profissionais(auth_client, base_ids):
     assert resp.status_code == 400 and "10 profissionais" in resp.json()["detail"]
 
 
-def test_operador_lanca_ate_5_profissionais(auth_client, client, base_ids):
+def test_operador_lanca_ate_7_profissionais(auth_client, client, base_ids):
     auth_client.post("/api/usuarios/", json={
         "username": "op_profs", "name": "Op", "role": "operador", "password": "senha123", "active": True})
-    profs = _profissionais(auth_client, 6)
+    profs = _profissionais(auth_client, 8)
     client.post("/login", data={"username": "op_profs", "password": "senha123"})
     lote = {"registros": [{**_payload(base_ids, "2026-08", "2026-08-10"), "professional_id": p} for p in profs]}
     resp = client.post("/api/registros/lote", json=lote)
-    assert resp.status_code == 400 and "5 profissionais" in resp.json()["detail"]
+    assert resp.status_code == 400 and "7 profissionais" in resp.json()["detail"]
     lote["registros"].pop()
     assert client.post("/api/registros/lote", json=lote).status_code == 200
+
+
+def test_coordenador_nao_lanca_atendimentos(auth_client, client, base_ids):
+    auth_client.post("/api/usuarios/", json={
+        "username": "coord", "name": "Coord", "role": "coordenador", "password": "senha123", "active": True})
+    client.post("/login", data={"username": "coord", "password": "senha123"})
+    lote = {"registros": [_payload(base_ids, "2026-08", "2026-08-10")]}
+    assert client.post("/api/registros/lote", json=lote).status_code == 403
+    assert client.post("/api/registros/", json=_payload(base_ids, "2026-08", "2026-08-10")).status_code == 403
+    assert client.post("/api/grupos/", json={
+        "description": "X", "group_date": "2026-08-10", "group_time": "09:00", "people_count": 3,
+    }).status_code == 403
+
+
+def _proc(auth_client, code, name):
+    resp = auth_client.post("/api/procedimentos/", json={"code": code, "name": name})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["id"]
+
+
+@pytest.mark.parametrize("code", ["03.01.08.022-4", "03.01.08.027-5", "03.01.08.028-3", "03.01.08.034-8"])
+def test_grupo_aceita_procedimentos_compativeis(auth_client, base_ids, code):
+    grupo = auth_client.post("/api/grupos/", json={
+        "description": "OFICINA", "group_date": "2026-08-10", "group_time": "09:00", "people_count": 3}).json()
+    proc_id = _proc(auth_client, code, f"PROCEDIMENTO {code}")
+    linha = {**_payload(base_ids, "2026-08", "2026-08-10"), "procedure_id": proc_id, "group_id": grupo["id"]}
+    resp = auth_client.post("/api/registros/lote", json={"registros": [linha]})
+    assert resp.status_code == 200, resp.text
+
+
+def test_grupo_recusa_procedimento_incompativel(auth_client, base_ids, grupo_ids):
+    grupo = auth_client.post("/api/grupos/", json={
+        "description": "OFICINA", "group_date": "2026-08-10", "group_time": "09:00", "people_count": 3}).json()
+    ok = {**_payload(grupo_ids, "2026-08", "2026-08-10"), "group_id": grupo["id"]}  # 021-6 continua aceito
+    individual = {**_payload(base_ids, "2026-08", "2026-08-10"), "group_id": grupo["id"]}
+    resp = auth_client.post("/api/registros/lote", json={"registros": [ok, individual]})
+    assert resp.status_code == 400
+    assert resp.json()["erros"] == [{"linha": 1, "mensagem": "Procedimento não compatível com atendimento em grupo"}]
+    assert auth_client.get("/api/registros/?month=2026-08").json() == []
+
+    # Lançamento individual e edição também respeitam a regra.
+    resp = auth_client.post("/api/registros/", json=individual)
+    assert resp.status_code == 400 and resp.json()["detail"] == "Procedimento não compatível com atendimento em grupo"
+    avulso = auth_client.post("/api/registros/", json=_payload(base_ids, "2026-08", "2026-08-10")).json()
+    resp = auth_client.put(f"/api/registros/{avulso['id']}", json={"group_id": grupo["id"]})
+    assert resp.status_code == 400
+
+
+def test_tela_recebe_procedimentos_aceitos_em_grupo(auth_client):
+    html = auth_client.get("/registros").text
+    assert "LOTE_PROCS_GRUPO" in html and "0301080348" in html
 
 
 def test_tela_sem_novo_registro_e_com_equipe_no_lote(auth_client):

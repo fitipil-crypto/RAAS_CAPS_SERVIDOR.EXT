@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from usuario.usuario_service import UsuarioService
+from sistema.seguranca import MSG_SENHA
 from sistema.templates import templates
 
 router = APIRouter(tags=["Frontend - Usuários"])
@@ -40,4 +41,5 @@ def page_acesso(request: Request, db: Session = Depends(get_db)):
         "users": users,
         "nomes_unidades": nomes_unidades,
         "active_page": "acesso",
+        "regra_senha": MSG_SENHA,
     })

@@ -19,12 +19,27 @@ MSG_PROFISSIONAL_EM_OUTRO_GRUPO = "O profissional já está em outro grupo nesse
 MSG_GRUPO_LOTADO = "Quantidade de pessoas do grupo excedida"
 MSG_PROC_GRUPO_SEM_GRUPO = "O atendimento em grupo (03.01.08.021-6) só pode ser lançado pelo 👥 Lançar grupo"
 MSG_PROFISSIONAIS_DEMAIS = "No máximo {limite} profissionais por lançamento"
+MSG_PROC_INCOMPATIVEL_GRUPO = "Procedimento não compatível com atendimento em grupo"
 
 # 03.01.08.021-6 — ATENDIMENTO EM GRUPO DE PACIENTE EM CENTRO DE ATENÇÃO PSICOSSOCIAL
 CODIGO_PROC_GRUPO = "0301080216"
 
+# Procedimentos aceitos dentro de um grupo de atendimento. O 021-6 entra
+# sozinho ao lançar um grupo; os demais são os que podem acompanhá-lo.
+CODIGOS_PERMITIDOS_GRUPO = frozenset({
+    CODIGO_PROC_GRUPO,  # 03.01.08.021-6 Atendimento em Grupo de Paciente em CAPS
+    "0301080224",       # 03.01.08.022-4 Atendimento Familiar em CAPS
+    "0301080275",       # 03.01.08.027-5 Práticas Corporais em CAPS
+    "0301080283",       # 03.01.08.028-3 Práticas Expressivas e Comunicativas
+    "0301080348",       # 03.01.08.034-8 Ações de Reabilitação Psicossocial
+})
+
+# Perfis que lançam atendimentos (avulsos e em grupo). O coordenador acompanha,
+# mas não lança.
+PERFIS_LANCAMENTO = ("admin", "operador")
+
 # Profissionais que podem ser escolhidos de uma vez na digitação em lote.
-MAX_PROFISSIONAIS_LOTE = 5
+MAX_PROFISSIONAIS_LOTE = 7
 MAX_PROFISSIONAIS_LOTE_ADMIN = 10
 
 
@@ -36,6 +51,16 @@ def eh_proc_grupo(db: Session, procedure_id: str | None) -> bool:
     """Compara só os dígitos: o código pode estar salvo com ou sem pontuação."""
     proc = db.get(Procedimento, procedure_id) if procedure_id else None
     return bool(proc and re.sub(r"\D", "", proc.code or "") == CODIGO_PROC_GRUPO)
+
+
+def proc_compativel_com_grupo(db: Session, procedure_id: str | None) -> bool:
+    proc = db.get(Procedimento, procedure_id) if procedure_id else None
+    return bool(proc and re.sub(r"\D", "", proc.code or "") in CODIGOS_PERMITIDOS_GRUPO)
+
+
+def validar_proc_do_grupo(db: Session, group_id: str | None, procedure_id: str | None) -> None:
+    if group_id and not proc_compativel_com_grupo(db, procedure_id):
+        raise RegistroInvalido(MSG_PROC_INCOMPATIVEL_GRUPO)
 
 
 # Conferir duplicidade e gravar precisam acontecer juntos: sem a trava, dois

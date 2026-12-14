@@ -11,11 +11,10 @@ from typing import List
 from database import get_db
 from grupo.grupo_schema import GrupoAtualizar, GrupoCriar, GrupoDetalhe, GrupoResposta
 from grupo.grupo_service import GrupoService
+from registro.registro_validacao import PERFIS_LANCAMENTO
 from sistema.auth import require_auth, require_role
 
 router = APIRouter(prefix="/api/grupos", tags=["Grupos de atendimento"])
-
-PERFIS_LANCAMENTO = ("admin", "operador")
 
 MSG_NAO_ENCONTRADO = "Grupo não encontrado"
 MSG_DUPLICADO = "Já existe um grupo com essa descrição, data e horário"

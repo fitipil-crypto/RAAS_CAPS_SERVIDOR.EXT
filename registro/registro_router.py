@@ -12,8 +12,9 @@ from database import get_db
 from registro.registro_schema import RegistroResposta, RegistroCriar, RegistroAtualizar
 from registro.registro_service import RegistroService
 from registro.registro_validacao import (
-    MSG_PROC_GRUPO_SEM_GRUPO, MSG_PROFISSIONAIS_DEMAIS, TRAVA_GRAVACAO, RegistroInvalido,
-    eh_proc_grupo, max_profissionais_lote, validar_grupo, validar_registro,
+    MSG_PROC_GRUPO_SEM_GRUPO, MSG_PROFISSIONAIS_DEMAIS, PERFIS_LANCAMENTO, TRAVA_GRAVACAO,
+    RegistroInvalido, eh_proc_grupo, max_profissionais_lote, validar_grupo, validar_proc_do_grupo,
+    validar_registro,
 )
 from sistema.auth import require_auth, require_role
 
@@ -39,6 +40,7 @@ def _validar(db: Session, data, vistos: set | None = None, excluir_id: str | Non
     """Traduz violações de regra de negócio em HTTP 400."""
     group_id = getattr(data, "group_id", None)
     try:
+        validar_proc_do_grupo(db, group_id, data.procedure_id)
         validar_grupo(
             db, group_id=group_id, professional_id=data.professional_id,
             service_date=data.service_date, patient_ids={data.patient_id},
@@ -55,7 +57,7 @@ def _validar(db: Session, data, vistos: set | None = None, excluir_id: str | Non
 
 @router.post("/", response_model=RegistroResposta)
 def criar_registro(data: RegistroCriar, request: Request, db: Session = Depends(get_db)):
-    require_role(request, db, "admin", "operador")
+    require_role(request, db, *PERFIS_LANCAMENTO)
     with TRAVA_GRAVACAO:
         _validar(db, data)
         return RegistroService.criar(db, data)
@@ -63,7 +65,7 @@ def criar_registro(data: RegistroCriar, request: Request, db: Session = Depends(
 
 @router.post("/varios", response_model=List[RegistroResposta])
 def criar_varios_registros(registros: List[RegistroCriar], request: Request, db: Session = Depends(get_db)):
-    require_role(request, db, "admin", "operador")
+    require_role(request, db, *PERFIS_LANCAMENTO)
     vistos = set()
     with TRAVA_GRAVACAO:
         for data in registros:
@@ -72,7 +74,7 @@ def criar_varios_registros(registros: List[RegistroCriar], request: Request, db:
 
 
 # Digitação em lote: até 30 pacientes (o tamanho máximo de um grupo) × até 5
-# procedimentos × até 10 profissionais (o limite do administrador).
+# procedimentos × até 10 profissionais (o limite do administrador; 7 para os demais).
 MAX_REGISTROS_LOTE = 1500
 
 
@@ -87,7 +89,7 @@ def criar_registros_lote(lote: RegistroLote, request: Request, db: Session = Dep
     Em caso de erro nada é gravado e a resposta (400) lista as linhas com
     problema em ``erros`` (``linha`` é o índice, a partir de 0, em ``registros``).
     """
-    usuario = require_role(request, db, "admin", "operador")
+    usuario = require_role(request, db, *PERFIS_LANCAMENTO)
     limite = max_profissionais_lote(usuario.role)
     if len({r.professional_id for r in lote.registros}) > limite:
         raise HTTPException(status_code=400, detail=MSG_PROFISSIONAIS_DEMAIS.format(limite=limite))
@@ -138,6 +140,7 @@ def _gravar_lote(db: Session, lote: RegistroLote):
             erros.append({"linha": i, "mensagem": MSG_PROC_GRUPO_SEM_GRUPO})
             continue
         try:
+            validar_proc_do_grupo(db, data.group_id, data.procedure_id)
             validar_registro(
                 db, service_month=data.service_month, service_date=data.service_date,
                 patient_id=data.patient_id, professional_id=data.professional_id,
@@ -157,7 +160,7 @@ def _gravar_lote(db: Session, lote: RegistroLote):
 
 @router.put("/{registro_id}", response_model=RegistroResposta)
 def atualizar_registro(registro_id: str, data: RegistroAtualizar, request: Request, db: Session = Depends(get_db)):
-    require_role(request, db, "admin", "operador")
+    require_role(request, db, *PERFIS_LANCAMENTO)
     atual = RegistroService.obter_por_id(db, registro_id)
     if not atual:
         raise HTTPException(status_code=404, detail="Registro não encontrado")

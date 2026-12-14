@@ -16,7 +16,7 @@ from paciente.paciente_service import PacienteService
 from profissional.profissional_service import ProfissionalService
 from procedimento.procedimento_service import ProcedimentoService
 from sistema.reference_data import SRV_OPTS, CLS_OPTS, SERVICE_TYPE_MAP, DEFAULT_TEAM_CODE, DEFAULT_TEAM_NAME
-from registro.registro_validacao import max_profissionais_lote
+from registro.registro_validacao import CODIGOS_PERMITIDOS_GRUPO, max_profissionais_lote
 from sistema.templates import templates
 
 router = APIRouter(tags=["Frontend - Registros"])
@@ -183,5 +183,6 @@ def page_registros(request: Request, month: str = Query(None), db: Session = Dep
         "default_team_code": DEFAULT_TEAM_CODE,
         "default_team_name": DEFAULT_TEAM_NAME,
         "lote_max_profs": max_profissionais_lote(user.role),
+        "lote_procs_grupo": sorted(CODIGOS_PERMITIDOS_GRUPO),
         "active_page": "registros",
     })
