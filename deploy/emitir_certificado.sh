@@ -38,7 +38,10 @@ echo "==> Parando o nginx, se estiver no ar"
 docker compose -f docker-compose.prod.yml stop nginx 2>/dev/null || true
 
 # Os volumes recebem o nome do projeto do compose como prefixo (o nome da pasta).
-PROJETO="$(basename "$(pwd)" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')"
+# O compose mantém hífen e sublinhado no nome (pasta "raas-caps" vira o projeto
+# "raas-caps"): removê-los gravaria o certificado num volume que o nginx não usa.
+PROJETO="${COMPOSE_PROJECT_NAME:-$(basename "$(pwd)")}"
+PROJETO="$(printf '%s' "${PROJETO}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
 
 echo "==> Pedindo o certificado"
 docker run --rm \
