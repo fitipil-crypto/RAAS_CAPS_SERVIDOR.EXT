@@ -137,7 +137,7 @@ def page_registros(request: Request, month: str = Query(None), db: Session = Dep
         grupo = grupos.get(r.group_id)
         r.grupo_label = f"Grupo nº {numeros.get(grupo.id)}" if grupo else ""
         r.grupo_titulo = (
-            f"{grupo.description} — {grupo.group_date[8:10]}/{grupo.group_date[5:7]}/{grupo.group_date[:4]}"
+            f"{grupo.description + ' — ' if grupo.description else ''}{grupo.group_date[8:10]}/{grupo.group_date[5:7]}/{grupo.group_date[:4]}"
             f" às {grupo.group_time}" if grupo else ""
         )
         evento = eventos.get(evento_do_registro.get(r.id))

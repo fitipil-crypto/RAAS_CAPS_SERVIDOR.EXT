@@ -49,6 +49,16 @@ versão, renomeie essa seção para o número e a data, e marque o commit com
 - `ruff.toml`: lint ampliado para pyflakes completo e bugbear.
 
 ### Alterado
+- **Digitação RAAS:** a tela se limpa sozinha depois de cada lançamento (o botão
+  "Limpar tela" saiu); o quadro da direita segue a ordem de lançamento, e não a
+  data, enquanto a janela está aberta; num grupo já criado, os profissionais e
+  procedimentos já lançados se repetem para o próximo paciente. O cursor começa
+  no dia do primeiro lançamento, que pisca em azul claro, e [Enter] segue para o
+  paciente.
+- **Grupos:** só data e horário são obrigatórios; descrição e quantidade de
+  pessoas passaram a ser opcionais.
+- **Quantidade** sempre 1 em tudo o que se digita (lote, correção de registro e
+  eventos). Importação e restauração mantêm a quantidade do arquivo.
 - Os índices de consulta por unidade passaram da lista `_INDICES` do
   `database.py` para os próprios modelos (`__table_args__`).
 - Cores da lista de Registros RAAS: uma sequência da mesma ação com

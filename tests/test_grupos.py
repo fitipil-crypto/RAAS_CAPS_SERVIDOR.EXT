@@ -83,7 +83,7 @@ def test_conteudo_do_grupo_traz_pacientes_e_procedimentos(auth_client, base):
     grupo = _criar_grupo(auth_client, "MUSICA", "2026-11-19", "13:00")
     resp = auth_client.post("/api/registros/lote", json={"registros": [{
         **base, "service_month": "2026-11", "service_date": "2026-11-19",
-        "group_id": grupo["id"], "quantity": 2,
+        "group_id": grupo["id"], "quantity": 2,  # vira 1: a quantidade é fixa
     }]})
     assert resp.status_code == 200, resp.text
 
@@ -94,7 +94,7 @@ def test_conteudo_do_grupo_traz_pacientes_e_procedimentos(auth_client, base):
     assert paciente["patient_name"] == "PACIENTE GRUPO"
     assert paciente["registros"][0]["professional_name"] == "PROFISSIONAL GRUPO"
     assert paciente["registros"][0]["procedure_code"] == "0301080216"
-    assert paciente["registros"][0]["quantity"] == 2
+    assert paciente["registros"][0]["quantity"] == 1
 
 
 def test_grupo_com_atendimentos_nao_muda_de_data_nem_e_excluido(auth_client, base):
@@ -256,3 +256,29 @@ def test_busca_da_tela_de_grupos_cobre_descricao_data_nome_e_prontuario(auth_cli
                   "profissional grupo", "grupo nº 1"]:
         assert termo in busca, termo
     assert set(numeros.split()) >= {"18112026", "20261118", "0800", "1417"}
+
+
+def test_grupo_so_com_data_e_horario(auth_client):
+    """Descrição e quantidade de pessoas são opcionais."""
+    dados = {"group_date": "2026-11-19", "group_time": "13:00"}
+    resp = auth_client.post("/api/grupos/", json=dados)
+    assert resp.status_code == 200, resp.text
+    grupo = resp.json()
+    assert grupo["description"] == ""
+    assert grupo["people_count"] == 30
+
+    html = auth_client.get("/grupos", params={"month": "2026-11"}).text
+    assert "Grupo nº 1 - Data" in " ".join(html.split())
+
+    # Outro sem descrição no mesmo horário é o mesmo grupo; com descrição, não.
+    repetido = auth_client.post("/api/grupos/", json={**dados, "description": "  "})
+    assert repetido.status_code == 400
+    assert "sem descrição" in repetido.json()["detail"]
+    assert auth_client.post("/api/grupos/", json={**dados, "description": "MUSICA"}).status_code == 200
+
+
+def test_descricao_do_grupo_pode_ser_apagada(auth_client):
+    grupo = _criar_grupo(auth_client, "MUSICA", "2026-11-19", "13:00")
+    resp = auth_client.put(f"/api/grupos/{grupo['id']}", json={"description": ""})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["description"] == ""

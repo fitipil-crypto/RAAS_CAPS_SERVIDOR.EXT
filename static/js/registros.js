@@ -361,7 +361,7 @@ document.getElementById('procRows').addEventListener('keydown', (e) => {
     if (matches.length > 0) selectProc(row, matches[0].id, matches[0].label);
 });
 
-function addProcRow(selectedId = '', qty = 1) {
+function addProcRow(selectedId = '') {
     const rows = document.getElementById('procRows');
     if (rows.children.length >= MAX_PROC_ROWS) return;
     const idx = rows.children.length;
@@ -379,7 +379,7 @@ function addProcRow(selectedId = '', qty = 1) {
             <div class="reg-field-error"></div>
         </div>
         <div class="form-group proc-qty-group">
-            <input type="number" name="quantity_${idx}" min="1" value="${qty}" placeholder="Qtd" tabindex="-1">
+            <input type="text" name="quantity_${idx}" value="1" readonly tabindex="-1" title="Quantidade: sempre 1">
         </div>
         <button type="button" class="btn btn-ghost btn-sm proc-remove-btn" tabindex="-1" onclick="removeProcRow(this)" title="Remover procedimento">🗑</button>
     `;
@@ -503,7 +503,7 @@ function restaurarDadosMantidos(manter) {
     const prof = PROFISSIONAIS_DATA.find(p => p.id === data.professional_id);
     document.getElementById('profSearch').value = prof ? prof.name : '';
     document.getElementById('procRows').innerHTML = '';
-    procRows.forEach(r => addProcRow(r.procedure_id, r.quantity));
+    procRows.forEach(r => addProcRow(r.procedure_id));
     updateCamposDoProcedimento();
     if (data.authorization) document.getElementById('authorizationInput').value = data.authorization;
 }
@@ -800,10 +800,7 @@ function openModal(id = null, repetir = false) {
                     row.querySelector('.proc-search-input').value = proc ? proc.label : '';
                     continue;
                 }
-                if (k === 'quantity') {
-                    document.querySelector('#procRows .proc-row input[type="number"]').value = v;
-                    continue;
-                }
+                if (k === 'quantity') continue; // sempre 1
                 const el = document.querySelector(`[name="${k}"]`);
                 if (el) el.value = v ?? '';
             }
@@ -874,7 +871,7 @@ async function saveReg(e) {
 
     const procRows = Array.from(document.querySelectorAll('#procRows .proc-row')).map(row => ({
         procedure_id: row.querySelector('.proc-hidden-id').value,
-        quantity: parseInt(row.querySelector('input[type="number"]').value) || 1,
+        quantity: 1,
     })).filter(r => r.procedure_id);
 
     if (procRows.length === 0) {

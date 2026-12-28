@@ -5,6 +5,8 @@ from pydantic import ConfigDict, BaseModel, Field
 from typing import Optional, List
 from datetime import datetime
 
+from registro.registro_schema import QuantidadeUm
+
 
 class EventoBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=120, description="Nome do evento")
@@ -37,7 +39,7 @@ class EventoPacientesAdicionar(BaseModel):
 
 class ProcedimentoEvento(BaseModel):
     procedure_id: str
-    quantity: int = Field(default=1, ge=1)
+    quantity: QuantidadeUm = 1  # sempre 1, como em todo lançamento
 
 
 class EventoLancamento(BaseModel):

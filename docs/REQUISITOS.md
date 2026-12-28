@@ -63,9 +63,12 @@ Testes: `tests/test_registro_validacao.py`, `tests/test_registros.py`.
 | RN04 | O mesmo paciente pode estar em grupos diferentes no mesmo dia, mas não duas vezes no mesmo grupo. |
 | RN05 | O atendimento lançado num grupo tem de ser no dia do grupo. |
 | RN06 | Um profissional não pode estar em dois grupos com a mesma data e o mesmo horário. |
-| RN07 | Um grupo não pode ter mais pacientes distintos do que a quantidade de pessoas informada ao criá-lo. |
+| RN07 | Um grupo não pode ter mais pacientes distintos do que a quantidade de pessoas informada ao criá-lo. Sem informar, vale o limite do sistema (30). |
 | RN08 | O procedimento 03.01.08.021-6 (atendimento em grupo) só pode ser lançado pela tela de grupos. |
 | RN09 | No lançamento em lote: no máximo 5 profissionais por vez (10 para `admin`). |
+| RN09a | Todo atendimento digitado no programa (lote, correção e eventos) tem quantidade 1. A importação do DATASUS e a restauração de backup mantêm a quantidade do arquivo. |
+| RN09b | O grupo exige só data e horário; descrição e quantidade de pessoas são opcionais. Dois grupos na mesma data e horário precisam de descrições diferentes. |
+| RN09c | Ao lançar pacientes novos num grupo já criado, repetem-se os pares profissional × procedimento já lançados nele, sem cruzar um profissional com o procedimento de outro. |
 
 ### 3.2 Validação dos dados do RAAS (`competencia/regras_raas.py`)
 

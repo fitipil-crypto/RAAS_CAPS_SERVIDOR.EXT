@@ -1,9 +1,14 @@
 """
 Schemas Pydantic para validação de registros RAAS.
 """
-from pydantic import ConfigDict, BaseModel, Field
-from typing import Optional
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from typing import Annotated, Optional
 from datetime import datetime
+
+# No programa cada lançamento vale 1 procedimento: o que vier na requisição é
+# trocado por 1. Só vale para o que se digita; a importação do DATASUS e a
+# restauração de backup usam RegistroCriar e mantêm a quantidade do arquivo.
+QuantidadeUm = Annotated[int, BeforeValidator(lambda _: 1)]
 
 
 class RegistroBase(BaseModel):
@@ -29,6 +34,11 @@ class RegistroCriar(RegistroBase):
     pass
 
 
+class RegistroLancar(RegistroCriar):
+    """Atendimento digitado no programa: a quantidade é sempre 1."""
+    quantity: QuantidadeUm = 1
+
+
 class RegistroAtualizar(BaseModel):
     service_month: Optional[str] = None
     service_date: Optional[str] = None
@@ -43,7 +53,7 @@ class RegistroAtualizar(BaseModel):
     cls: Optional[str] = None
     team_code: Optional[str] = None
     team_type: Optional[str] = None
-    quantity: Optional[int] = None
+    quantity: Optional[QuantidadeUm] = None
     group_id: Optional[str] = None
     notes: Optional[str] = None
 

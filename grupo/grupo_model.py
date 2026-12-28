@@ -1,8 +1,8 @@
 """
 Modelo de dados dos grupos de atendimento.
 
-Um grupo é uma sessão coletiva realizada na competência: tem descrição,
-data, horário e quantidade de pessoas. Os atendimentos lançados nele são
+Um grupo é uma sessão coletiva realizada na competência: tem descrição
+(opcional), data, horário e quantidade de pessoas. Os atendimentos lançados nele são
 Registros RAAS normais, apontando para o grupo por ``group_id``.
 
 O número do grupo (Grupo nº 1, nº 2, ...) não é gravado: ele é calculado
@@ -26,7 +26,7 @@ class Grupo(EscopoUnidade, Base):
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid_lib.uuid4()))
     service_month = Column(String(7), nullable=False, index=True)  # competência YYYY-MM
-    description = Column(String(30), nullable=False)  # até 30 caracteres
+    description = Column(String(30), nullable=False)  # até 30 caracteres; "" = sem descrição
     group_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD
     group_time = Column(String(5), nullable=False)  # HH:MM
     people_count = Column(Integer, nullable=False, default=1)

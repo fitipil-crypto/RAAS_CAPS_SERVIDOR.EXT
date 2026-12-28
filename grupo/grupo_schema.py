@@ -30,18 +30,16 @@ def _validar_hora(valor: str) -> str:
 
 
 class GrupoBase(BaseModel):
-    description: str = Field(..., min_length=1, max_length=MAX_DESCRICAO, description="Descrição do grupo")
+    description: str = Field(default="", max_length=MAX_DESCRICAO, description="Descrição do grupo (opcional)")
     group_date: str = Field(..., description="Data do grupo AAAA-MM-DD")
     group_time: str = Field(..., description="Horário do grupo HH:MM")
-    people_count: int = Field(default=1, ge=1, le=MAX_PESSOAS, description="Quantidade de pessoas")
+    people_count: int = Field(default=MAX_PESSOAS, ge=1, le=MAX_PESSOAS,
+                              description="Quantidade de pessoas (sem informar, o limite do sistema)")
 
     @field_validator("description")
     @classmethod
     def _descricao_sem_espacos_nas_pontas(cls, v: str) -> str:
-        v = (v or "").strip()
-        if not v:
-            raise ValueError("Informe a descrição do grupo")
-        return v
+        return (v or "").strip()
 
     _data = field_validator("group_date")(_validar_data)
     _hora = field_validator("group_time")(_validar_hora)
@@ -52,10 +50,15 @@ class GrupoCriar(GrupoBase):
 
 
 class GrupoAtualizar(BaseModel):
-    description: Optional[str] = Field(default=None, min_length=1, max_length=MAX_DESCRICAO)
+    description: Optional[str] = Field(default=None, max_length=MAX_DESCRICAO)
     group_date: Optional[str] = None
     group_time: Optional[str] = None
     people_count: Optional[int] = Field(default=None, ge=1, le=MAX_PESSOAS)
+
+    @field_validator("description")
+    @classmethod
+    def _descricao_sem_espacos_nas_pontas(cls, v):
+        return None if v is None else v.strip()
 
     @field_validator("group_date")
     @classmethod

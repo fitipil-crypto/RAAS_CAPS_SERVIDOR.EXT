@@ -137,7 +137,7 @@
                 </div>
             </div>
             <div class="form-group">
-                <label>Procedimentos * {{ info("Cada procedimento vira um atendimento. Informe a quantidade ao lado. O mesmo paciente, data, profissional e procedimento não podem ser lançados duas vezes.") }} <span style="font-weight:400;color:var(--muted);font-size:12px;">(até 5 simultâneos)</span></label>
+                <label>Procedimentos * {{ info("Cada procedimento vira um atendimento. A quantidade é sempre 1. O mesmo paciente, data, profissional e procedimento não podem ser lançados duas vezes.") }} <span style="font-weight:400;color:var(--muted);font-size:12px;">(até 5 simultâneos)</span></label>
                 <div id="procRows"></div>
                 <button type="button" class="btn btn-outline btn-sm" id="addProcBtn" tabindex="-1" onclick="adicionarProcedimento()">＋ Adicionar procedimento</button>
             </div>
@@ -196,7 +196,7 @@
                     title="Excluir este grupo (só grupos sem atendimentos)">🗑 Excluir grupo</button>
             <button type="button" class="btn btn-outline btn-sm" id="loteGrupoSair" onclick="sairDoGrupoLote()" style="display:none;">Sair do grupo</button>
             <select id="loteGrupoEscolher" class="lote-grupo-escolher" onchange="escolherGrupoLote(this)"
-                    title="Lançar num grupo já criado nesta competência (os pacientes dele já entram na grade)">
+                    title="Lançar novos pacientes num grupo já criado nesta competência (repete os profissionais e procedimentos dele)">
                 <option value="">Grupo já criado…</option>
             </select>
             <button type="button" class="btn btn-primary btn-sm" id="loteGrupoNovo" onclick="lancarGrupoLote()">👥 Lançar grupo</button>
@@ -253,8 +253,6 @@
         <div class="modal-footer lote-footer">
             <span id="loteSummary" class="lote-resumo"></span>
             <button type="button" class="btn btn-outline" onclick="addLoteRow()">＋ Linha</button>
-            <button type="button" class="btn btn-outline" id="loteLimparBtn" onclick="limparLote()"
-                    title="Apaga pacientes, profissionais e procedimentos digitados, sem fechar a janela">🧹 Limpar tela</button>
             <button type="button" class="btn btn-outline" onclick="closeLote()">Cancelar</button>
             <button type="button" class="btn btn-primary" id="loteSaveBtn" onclick="saveLote()">Salvar</button>
         </div>
@@ -284,13 +282,13 @@
         <p class="lote-sessao-texto">O número do grupo é dado pela ordem de data e horário dentro da competência:
             lançado fora de ordem, ele entra na posição certa sozinho.</p>
         <div class="form-group">
-            <label>Descrição * <span class="lote-dica">(até 30 caracteres)</span></label>
+            <label>Descrição <span class="lote-dica">(opcional, até 30 caracteres)</span></label>
             <input type="text" id="loteGrupoDesc" maxlength="30" placeholder="Ex.: Música" autocomplete="off">
         </div>
         <div class="form-row">
             <div class="form-group"><label>Data *</label><input type="date" id="loteGrupoData"></div>
             <div class="form-group"><label>Horário *</label><input type="time" id="loteGrupoHora"></div>
-            <div class="form-group"><label>Qtd. de pessoas *</label>
+            <div class="form-group"><label>Qtd. de pessoas <span class="lote-dica">(opcional)</span></label>
                 <input type="number" id="loteGrupoPessoas" min="1" max="30" placeholder="Ex.: 8"></div>
         </div>
         <div class="modal-footer">
@@ -366,9 +364,7 @@ const PROFISSIONAIS_DATA = [
 .lote-abas button.ativo { background: #fff; color: #1e3a8a; }
 .lote-abas button span { font-weight: 600; opacity: .8; }
 .lote-equipe input { width: 100%; text-overflow: ellipsis; }
-.avs-dia { margin-bottom: 10px; border: 1px solid #cbd5e1; border-left: 4px solid #059669; border-radius: 8px; background: #fff; overflow: hidden; }
-.avs-dia .grp-cab { background: #ecfdf5; }
-.avs-dia .grp-titulo { color: #065f46; }
+.avs-lista { border: 1px solid #cbd5e1; border-left: 4px solid #059669; border-radius: 8px; background: #fff; overflow: hidden; }
 .grp-pac.novo { background: #fef9c3; }
 .lote-main { min-width: 0; }
 .lote-modal { transition: max-width .25s ease, width .25s ease; }
@@ -453,6 +449,10 @@ const PROFISSIONAIS_DATA = [
 .lote-table td.l-n { padding-top: 14px; }
 .lote-table input { width: 100%; padding: 7px 8px; border: 1.5px solid var(--border); border-radius: 6px; font-size: 13px; background: #fff; }
 .lote-table input:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px var(--primary-light); }
+/* Data em digitação: pisca em azul claro, com o dia selecionado. */
+.lote-table input.l-date:focus { animation: lote-data-pisca 1s ease-in-out infinite; }
+.lote-table input.l-date::selection { background: #7dd3fc; color: #0c4a6e; }
+@keyframes lote-data-pisca { 0%, 100% { background: #fff; } 50% { background: #bae6fd; } }
 .lote-table input.input-invalid { border-color: var(--danger); background: #fff7f7; }
 /* Dentro de um grupo a data vem do grupo e não se digita. */
 .lote-table input[readonly] { background: #f1f5f9; color: #475569; cursor: default; }
@@ -486,7 +486,7 @@ select.input-invalid { border-color: var(--danger); background: #fff7f7; }
 .proc-row .form-group { margin-bottom: 0; }
 .proc-row .proc-select-group { flex: 1 1 auto; min-width: 0; }
 .proc-row .proc-qty-group { flex: 0 0 72px; }
-.proc-row .proc-qty-group input { text-align: center; padding-left: 6px; padding-right: 6px; }
+.proc-row .proc-qty-group input { text-align: center; padding-left: 6px; padding-right: 6px; background: #f1f5f9; color: #475569; cursor: default; }
 /* As linhas de procedimento não têm label, então o 🗑 não pode ganhar o
    deslocamento de 26px — é o que o fazia cair para fora do retângulo do campo.
    Os 5px centram o botão (25px) no campo (36px); alinhar pelo topo mantém isso

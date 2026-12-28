@@ -232,13 +232,13 @@ def test_lote_recusa_data_diferente_da_data_do_grupo(auth_client, grupo_ids):
 def test_sessoes_sao_os_grupos_do_profissional(auth_client, grupo_ids, base_ids):
     """Cada grupo em que o profissional lançou conta uma sessão, não importa
     quantos atendimentos ele lançou dentro dele."""
-    for dia, hora, qtd in [("10", "13:00", 1), ("11", "13:00", 2), ("12", "08:00", 1)]:
+    for dia, hora in [("10", "13:00"), ("11", "13:00"), ("12", "08:00")]:
         grupo = auth_client.post("/api/grupos/", json={
             "description": f"MUSICA {dia}", "group_date": f"2026-03-{dia}",
             "group_time": hora, "people_count": 5,
         }).json()
         resp = auth_client.post("/api/registros/", json={
-            **_payload(grupo_ids, "2026-03", f"2026-03-{dia}"), "group_id": grupo["id"], "quantity": qtd,
+            **_payload(grupo_ids, "2026-03", f"2026-03-{dia}"), "group_id": grupo["id"],
         })
         assert resp.status_code == 200, resp.text
     assert auth_client.post("/api/registros/", json=_payload(base_ids, "2026-03", "2026-03-10")).status_code == 200
@@ -251,7 +251,7 @@ def test_sessoes_sao_os_grupos_do_profissional(auth_client, grupo_ids, base_ids)
         "secoes_enviadas": "1", "secao": "prof_tipo",
     }).content.decode("utf-8-sig")
     assert "Profissional;Individual;Grupo;Sessões;Total" in csv
-    assert "PROFISSIONAL TESTE;1;4;3;5" in csv
+    assert "PROFISSIONAL TESTE;1;3;3;4" in csv
 
 
 def test_lote_cria_todos_os_registros(auth_client, base_ids):
@@ -583,3 +583,25 @@ def test_trocar_para_procedimento_de_grupo_atualiza_o_tipo(auth_client, base_ids
     resp = auth_client.put(f"/api/registros/{rid}", json={"procedure_id": proc.json()["id"]})
     assert resp.status_code == 200, resp.text
     assert resp.json()["service_type"] == "02"
+
+
+def test_quantidade_digitada_e_sempre_um(auth_client, base_ids, db_session):
+    """Lançar e corrigir gravam 1; só arquivos importados têm outra quantidade."""
+    from registro.registro_model import Registro
+    from registro.registro_schema import RegistroCriar
+
+    payload = {**_payload(base_ids, "2026-03", "2026-03-10"), "quantity": 7}
+    criado = auth_client.post("/api/registros/", json=payload).json()
+    assert criado["quantity"] == 1
+    lote = {"registros": [{**payload, "service_date": "2026-03-11"}]}
+    assert auth_client.post("/api/registros/lote", json=lote).status_code == 200
+    assert [r["quantity"] for r in auth_client.get("/api/registros/?month=2026-03").json()] == [1, 1]
+
+    # Registro importado com quantidade 4: aparece como está até ser corrigido.
+    db_session.query(Registro).filter(Registro.id == criado["id"]).update({"quantity": 4})
+    db_session.commit()
+    assert auth_client.get(f"/api/registros/{criado['id']}").json()["quantity"] == 4
+    assert auth_client.put(f"/api/registros/{criado['id']}", json={"quantity": 4}).json()["quantity"] == 1
+
+    # O esquema da importação e do backup preserva a quantidade do arquivo.
+    assert RegistroCriar(**payload).quantity == 7

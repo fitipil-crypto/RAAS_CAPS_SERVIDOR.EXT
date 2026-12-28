@@ -271,7 +271,7 @@ function addEvtProcRow() {
             </select>
         </div>
         <div class="form-group evt-qty-group">
-            <input type="number" class="evt-proc-qty" min="1" value="1" title="Quantidade">
+            <input type="text" class="evt-proc-qty" value="1" readonly tabindex="-1" title="Quantidade: sempre 1">
         </div>
         <button type="button" class="btn btn-ghost btn-sm evt-remove-btn" onclick="removeEvtRow(this)" title="Remover">🗑</button>
     `;
@@ -324,7 +324,7 @@ function procedimentosEscolhidos() {
     return Array.from(document.querySelectorAll('#evtProcRows .evt-proc-row'))
         .map(row => ({
             procedure_id: row.querySelector('.evt-proc-select').value,
-            quantity: parseInt(row.querySelector('.evt-proc-qty').value, 10) || 1,
+            quantity: 1,
         }))
         .filter(p => p.procedure_id);
 }

@@ -76,7 +76,7 @@
             <header class="gr-cab" data-acao="grupo" role="button" tabindex="0" aria-expanded="true"
                     title="Clique para fechar ou abrir este grupo">
                 <span class="gr-seta" aria-hidden="true"></span>
-                <h2>Grupo nº {{ g.numero }} – {{ g.description }} - Data
+                <h2>Grupo nº {{ g.numero }} {% if g.description %}– {{ g.description }} {% endif %}- Data
                     {{ g.group_date[8:10] }}/{{ g.group_date[5:7] }}/{{ g.group_date[:4] }} – {{ g.group_time }} hrs</h2>
                 <span class="gr-vagas{% if g.pacientes | length >= g.people_count %} cheio{% endif %}"
                       title="Pacientes lançados / quantidade de pessoas do grupo">{{ g.pacientes | length }}/{{ g.people_count }}</span>

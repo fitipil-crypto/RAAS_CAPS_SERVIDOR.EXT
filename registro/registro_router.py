@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import List
 
 from database import get_db
-from registro.registro_schema import RegistroResposta, RegistroCriar, RegistroAtualizar
+from registro.registro_schema import RegistroResposta, RegistroLancar, RegistroAtualizar
 from registro.registro_service import RegistroService
 from registro.registro_validacao import (
     MSG_PROC_GRUPO_SEM_GRUPO, MSG_PROFISSIONAIS_DEMAIS, PERFIS_LANCAMENTO, TRAVA_GRAVACAO,
@@ -56,7 +56,7 @@ def _validar(db: Session, data, vistos: set | None = None, excluir_id: str | Non
 
 
 @router.post("/", response_model=RegistroResposta)
-def criar_registro(data: RegistroCriar, request: Request, db: Session = Depends(get_db)):
+def criar_registro(data: RegistroLancar, request: Request, db: Session = Depends(get_db)):
     require_role(request, db, *PERFIS_LANCAMENTO)
     with TRAVA_GRAVACAO:
         _validar(db, data)
@@ -64,7 +64,7 @@ def criar_registro(data: RegistroCriar, request: Request, db: Session = Depends(
 
 
 @router.post("/varios", response_model=List[RegistroResposta])
-def criar_varios_registros(registros: List[RegistroCriar], request: Request, db: Session = Depends(get_db)):
+def criar_varios_registros(registros: List[RegistroLancar], request: Request, db: Session = Depends(get_db)):
     require_role(request, db, *PERFIS_LANCAMENTO)
     vistos = set()
     with TRAVA_GRAVACAO:
@@ -79,7 +79,7 @@ MAX_REGISTROS_LOTE = 1500
 
 
 class RegistroLote(BaseModel):
-    registros: List[RegistroCriar] = Field(..., min_length=1, max_length=MAX_REGISTROS_LOTE)
+    registros: List[RegistroLancar] = Field(..., min_length=1, max_length=MAX_REGISTROS_LOTE)
 
 
 @router.post("/lote")
@@ -97,7 +97,7 @@ def criar_registros_lote(lote: RegistroLote, request: Request, db: Session = Dep
         return _gravar_lote(db, lote)
 
 
-def _erros_de_grupo(db: Session, registros: List[RegistroCriar]) -> list[str]:
+def _erros_de_grupo(db: Session, registros: List[RegistroLancar]) -> list[str]:
     """Confere as regras do grupo olhando o lote como um todo.
 
     A quantidade de pessoas só faz sentido com todos os pacientes do lote

@@ -61,9 +61,13 @@
     let aba = 'grupos'; // aba visível à direita: 'grupos' ou 'avulsos'
     let recentes = new Set(); // registros do último lote salvo (destacados à direita)
     let lancados = []; // registros já salvos na competência (repetição)
-    // Registros salvos desde que a caixa foi aberta ou desde o último "Limpar
-    // tela": só eles aparecem à direita (Grupos e Avulsos).
-    let sessao = new Set();
+    // Registros salvos desde que a caixa foi aberta: só eles aparecem à direita
+    // (Grupos e Avulsos), na ordem em que foram lançados. {chave: {lote, ordem}}
+    let sessao = new Map();
+    let nLote = 0; // lotes salvos desde que a caixa foi aberta
+    // Ao repetir os lançamentos de um grupo: pares "profissional|procedimento" já
+    // lançados nele. Cada profissional repete só o que fez, sem cruzar com os outros.
+    let modelo = null;
     let grupos = []; // grupos da competência, com pacientes e procedimentos
     let grupoAtivo = null; // grupo em que o lote está sendo lançado
     let editandoGrupo = null; // grupo aberto na janela de grupo (null = novo)
@@ -199,7 +203,7 @@
         // se não, desfaz a escolha e avisa.
         if (input.classList.contains('l-pac') && grupoExcedido()) {
             perguntarExcesso({
-                sim: () => focarCelula(input.closest('tr'), 'l-qty'),
+                sim: () => proximo(input),
                 nao: () => { input.value = ''; input.dataset.id = ''; atualizarResumo(); input.focus(); },
             });
         }
@@ -262,6 +266,49 @@
         desenharProfs();
     });
 
+    // ── O que será lançado para cada paciente ──────────────────────────────
+    // Normalmente todo procedimento × todo profissional. Repetindo um grupo, os
+    // pares que o grupo não tem ficam de fora; o que o usuário acrescentar à mão
+    // é cruzado com os demais, e ninguém que está na tela fica sem lançamento.
+    function combinacoes() {
+        const todas = procs.flatMap((x) => profs.map((pf) => ({ proc: x, prof: pf })));
+        if (!modelo) return todas;
+        const profsDoModelo = new Set(Array.from(modelo, (k) => k.split('|')[0]));
+        const procsDoModelo = new Set(Array.from(modelo, (k) => k.split('|')[1]));
+        const vale = ({ proc: x, prof: pf }) => modelo.has(`${pf.id}|${x.id}`)
+            || !profsDoModelo.has(pf.id) || !procsDoModelo.has(x.id);
+        const base = todas.filter(vale);
+        const comProf = new Set(base.map((c) => c.prof.id));
+        const comProc = new Set(base.map((c) => c.proc.id));
+        return todas.filter((c) => vale(c) || !comProf.has(c.prof.id) || !comProc.has(c.proc.id));
+    }
+
+    // Preenche profissionais e procedimentos com os já lançados no grupo ativo.
+    function repetirDoGrupo() {
+        const regs = grupoAtivo ? grupoAtivo.pacientes.flatMap((p) => p.registros) : [];
+        if (!regs.length) return;
+        profs = [];
+        procs = [];
+        modelo = new Set();
+        let fora = 0;
+        regs.forEach((reg) => {
+            const pf = PROFISSIONAIS_DATA.find((p) => p.id === reg.professional_id);
+            const pr = PROCEDIMENTOS_DATA.find((p) => p.id === reg.procedure_id);
+            // Inativado depois do lançamento, ou além do limite do usuário.
+            if (!pf || !pr || !compativelComGrupo(pr.id)) { fora++; return; }
+            const temProf = profs.some((x) => x.id === pf.id);
+            const temProc = procs.some((x) => x.id === pr.id);
+            if ((!temProf && profs.length >= MAX_PROFS) || (!temProc && procs.length >= MAX_PROCS)) { fora++; return; }
+            if (!temProf) profs.push({ id: pf.id, label: pf.name });
+            if (!temProc) procs.push({ id: pr.id, label: pr.label });
+            modelo.add(`${pf.id}|${pr.id}`);
+        });
+        if (!modelo.size) { modelo = null; aplicarProcDoGrupo(); }
+        desenharProfs();
+        desenharProcs();
+        if (fora) showToast('Parte dos lançamentos do grupo não foi repetida (profissional ou procedimento inativo, ou acima do limite): confira a lista', 'error');
+    }
+
     // O atendimento em grupo entra sozinho ao lançar num grupo e sai ao deixá-lo.
     function aplicarProcDoGrupo() {
         if (!PROC_GRUPO) return;
@@ -295,7 +342,7 @@
             <td><input class="l-date" inputmode="numeric" placeholder="dd" autocomplete="off" value="${escapeHtml(data)}"${grupoAtivo ? ' readonly tabindex="-1" title="Data do grupo"' : ''}></td>
             <td><input class="l-pac ac" data-kind="pac" placeholder="Paciente (nome, prontuário ou CNS)" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" value="${escapeHtml(dados.pacLabel || '')}" data-id="${escapeHtml(dados.pacId || '')}">
                 <div class="l-msg"></div></td>
-            <td><input class="l-qty" type="number" min="1" value="${dados.qty || 1}"></td>
+            <td><input class="l-qty" value="1" readonly tabindex="-1" title="Quantidade: sempre 1"></td>
             <td><button type="button" class="btn btn-ghost btn-sm l-del" tabindex="-1" title="Remover linha (Ctrl+Delete)">✕</button></td>`;
         tbody.appendChild(tr);
         numerar();
@@ -313,8 +360,12 @@
 
     function atualizarResumo() {
         const n = Array.from(tbody.rows).filter((tr) => !linhaVazia(tr)).length;
+        const porPaciente = combinacoes().length;
+        const conta = porPaciente === procs.length * profs.length
+            ? `${procs.length} procedimento(s) × ${profs.length} profissional(is)`
+            : `${porPaciente} atendimento(s) repetidos do grupo`;
         const base = n
-            ? `${n} paciente(s) × ${procs.length} procedimento(s) × ${profs.length} profissional(is) = ${n * procs.length * profs.length} registro(s)`
+            ? `${n} paciente(s) × ${conta} = ${n * porPaciente} registro(s)`
             : 'Nenhum paciente preenchido';
         summary.textContent = grupoAtivo
             ? `${base} · Grupo nº ${grupoAtivo.numero}: ${totalNoGrupo()}/${grupoAtivo.people_count} pessoa(s)`
@@ -328,7 +379,17 @@
 
     function focarCelula(tr, classe) {
         const el = tr?.querySelector('.' + classe);
-        if (el) { el.focus(); el.select?.(); }
+        if (!el) return;
+        el.focus();
+        // Na data, só o dia (os dois primeiros dígitos) fica selecionado.
+        if (classe === 'l-date' && /^\d{2}\//.test(el.value)) el.setSelectionRange(0, 2);
+        else el.select?.();
+    }
+
+    // Onde a digitação começa: o dia do 1º lançamento. Num grupo a data é a do
+    // grupo e não se digita, então começa no paciente.
+    function focarInicio() {
+        focarCelula(tbody.rows[0], primeiraCelula());
     }
 
     // ── Datas ──────────────────────────────────────────────────────────────
@@ -337,7 +398,12 @@
         if (!t) return null;
         const [y0, m0] = month.split('-').map(Number);
         let d, m = m0, y = y0;
-        const partes = t.split(/[\/\-.]/).filter(Boolean);
+        let partes = t.split(/[\/\-.]/).filter(Boolean);
+        // Com só o dia selecionado, quem digita a data toda (0510, 05/10 ou
+        // 05/10/2026) deixa o resto da antiga no fim: vale o que foi digitado.
+        if (partes.length > 1 && /^(\d{4}|\d{8})$/.test(partes[0])) partes = [partes[0]];
+        else if (partes.length === 4) partes = partes.slice(0, 2);
+        else if (partes.length === 5) partes = partes.slice(0, 3);
         if (partes.length === 1) {
             const dg = partes[0].replace(/\D/g, '');
             if (dg.length <= 2) d = +dg;
@@ -374,7 +440,7 @@
 
     // ── Grupos de atendimento ──────────────────────────────────────────────
     const tituloGrupo = (g) =>
-        `Grupo nº ${g.numero} – ${g.description} - Data ${dataBr(g.group_date)} – ${g.group_time} hrs`;
+        `Grupo nº ${g.numero}${g.description ? ` – ${g.description}` : ''} - Data ${dataBr(g.group_date)} – ${g.group_time} hrs`;
 
     async function carregarGrupos(manterAtivo = true) {
         try {
@@ -394,32 +460,33 @@
         avulsosBox.classList.toggle('so-pacientes', soPacientes);
         gruposModoBtn.textContent = soPacientes ? 'Mostrar atendimentos' : 'Ocultar atendimentos';
         desenharEscolhaDeGrupo();
-        // O quadro é só para ver o que foi lançado desde que a caixa foi
-        // aberta ou limpa: grupo sem atendimento dessa leva não aparece.
-        const visiveis = grupos.filter((g) => g.pacientes.some((p) => p.registros.some((r) => sessao.has(chaveRegistro({ ...r, service_date: g.group_date })))));
+        // O quadro é só para ver o que foi lançado desde que a caixa foi aberta,
+        // na ordem dos lançamentos: grupo sem atendimento dessa leva não aparece.
+        const visiveis = grupos.map((g) => {
+            const pacientes = g.pacientes.map((p) => {
+                const registros = daSessao(p.registros.map((r) => ({ ...r, service_date: g.group_date, group_id: g.id })));
+                return { ...p, registros, ordem: registros[0]?.ordem };
+            }).filter((p) => p.registros.length).sort((a, b) => a.ordem - b.ordem);
+            return { g, pacientes };
+        }).filter((x) => x.pacientes.length).sort((a, b) => a.pacientes[0].ordem - b.pacientes[0].ordem);
         document.getElementById('loteAbaGruposN').textContent = visiveis.length ? `(${visiveis.length})` : '';
         if (!visiveis.length) {
-            gruposBox.innerHTML = '<div class="lote-lanc-vazio">Os atendimentos em grupo salvos aparecem aqui.<br>Ao limpar a tela ou fechar a caixa, a lista recomeça.</div>';
+            gruposBox.innerHTML = '<div class="lote-lanc-vazio">Os atendimentos em grupo salvos aparecem aqui.<br>Ao fechar a caixa, a lista recomeça.</div>';
             return;
         }
-        gruposBox.innerHTML = visiveis.map((g) => {
+        gruposBox.innerHTML = visiveis.map(({ g, pacientes }) => {
             const ativo = grupoAtivo && grupoAtivo.id === g.id;
             const fechado = retraidos.has(g.id);
             const cheio = g.pacientes.length >= g.people_count;
-            const daSessao = g.pacientes
-                .map((p) => ({ ...p, registros: p.registros.filter((r) => sessao.has(chaveRegistro({ ...r, service_date: g.group_date }))) }))
-                .filter((p) => p.registros.length);
-            const corpo = daSessao.length
-                ? daSessao.map((p, i) => `
-                    <div class="grp-pac">
+            const corpo = pacientes.map((p, i) => `
+                    <div class="grp-pac${p.registros.some((r) => recentes.has(chaveRegistro(r))) ? ' novo' : ''}">
                         <div class="grp-pac-nome" title="${escapeHtml(p.patient_name)}">${i + 1}) ${escapeHtml(p.patient_name)}${p.patient_prontuario ? ` <span>– pront: ${escapeHtml(p.patient_prontuario)}</span>` : ''}</div>
                         <ul class="grp-procs">${p.registros.map((r) => `
                             <li><span class="grp-check">✓</span>
-                                <span class="grp-proc" title="${escapeHtml((r.procedure_code || '') + ' ' + r.procedure_name)}">${escapeHtml(r.procedure_name)}${r.quantity > 1 ? ` <span class="grp-qtd">${r.quantity}x</span>` : ''}</span>
+                                <span class="grp-proc" title="${escapeHtml((r.procedure_code || '') + ' ' + r.procedure_name)}">${escapeHtml(r.procedure_name)}</span>
                                 <span class="grp-prof" title="${escapeHtml(r.professional_name)}">${escapeHtml(r.professional_name)}</span></li>`).join('')}
                         </ul>
-                    </div>`).join('')
-                : '';
+                    </div>`).join('');
             return `<div class="grp-card${ativo ? ' ativo' : ''}${fechado ? ' retraido' : ''}" data-id="${g.id}">
                 <div class="grp-cab" data-acao="toggle" title="Clique para fechar ou abrir este grupo">
                     <span class="grp-seta" aria-hidden="true"></span>
@@ -436,7 +503,7 @@
     // existente (o quadro da direita é só para visualização).
     function desenharEscolhaDeGrupo() {
         escolherGrupo.innerHTML = '<option value="">Grupo já criado…</option>' + grupos.map((g) =>
-            `<option value="${g.id}">${escapeHtml(`Nº ${g.numero} – ${g.description} – ${dataBr(g.group_date)} ${g.group_time} (${g.pacientes.length}/${g.people_count})`)}</option>`).join('');
+            `<option value="${g.id}">${escapeHtml(`Nº ${g.numero}${g.description ? ` – ${g.description}` : ''} – ${dataBr(g.group_date)} ${g.group_time} (${g.pacientes.length}/${g.people_count})`)}</option>`).join('');
         escolherGrupo.value = '';
         atualizarBarraGrupo();
     }
@@ -445,7 +512,7 @@
         const grupo = grupos.find((g) => g.id === sel.value);
         sel.value = '';
         if (!grupo) return;
-        entrarNoGrupo(grupo, grupo.pacientes.length > 0);
+        entrarNoGrupo(grupo, { repetir: true });
         if (!grupo.pacientes.length) {
             showToast(`O grupo nº ${grupo.numero} ainda não tem pacientes lançados: digite os pacientes na grade e salve`, 'info');
         }
@@ -494,8 +561,10 @@
     }
 
     // comPacientes: a grade já vem com os pacientes do grupo, para lançar mais
-    // procedimentos/profissionais para eles.
-    function entrarNoGrupo(grupo, comPacientes = false) {
+    // procedimentos/profissionais para eles (tela Grupos → "＋ Novos lançamentos").
+    // repetir: para pacientes novos, já com os profissionais e procedimentos
+    // lançados para os demais.
+    function entrarNoGrupo(grupo, { comPacientes = false, repetir = false } = {}) {
         // Só pergunta se a grade tiver paciente que não é do grupo (seria perdido).
         const doGrupo = new Set(grupo.pacientes.map((p) => p.patient_id));
         const deFora = Array.from(tbody.querySelectorAll('.l-pac')).some((el) => el.value.trim() && !doGrupo.has(el.dataset.id));
@@ -507,8 +576,9 @@
             grupo.pacientes.forEach((p) => criarLinha({ pacLabel: p.patient_name, pacId: p.patient_id }));
         }
         aplicarDataDoGrupo();
-        ajustarLinhas(grupo.people_count);
-        aplicarProcDoGrupo();
+        ajustarLinhas(linhasDoGrupo());
+        if (repetir && grupo.pacientes.length) repetirDoGrupo();
+        else if (!modelo) aplicarProcDoGrupo();
         mostrarAba('grupos');
         desenharGrupos();
         atualizarBarraGrupo();
@@ -518,14 +588,29 @@
 
     function sairDoGrupo() {
         grupoAtivo = null;
+        // O que veio repetido do grupo não serve para o lançamento avulso.
+        if (modelo) {
+            modelo = null;
+            profs = [];
+            procs = [];
+            desenharProfs();
+        }
         aplicarDataDoGrupo();
         aplicarProcDoGrupo();
         desenharGrupos();
         atualizarBarraGrupo();
     }
 
-    // A grade passa a ter uma linha por pessoa do grupo: cria as que faltam e
-    // tira as vazias que sobram.
+    // Linhas para o grupo ativo: uma por vaga, contando os pacientes já na grade.
+    // Sem quantidade de pessoas informada (fica o máximo) começa com uma só.
+    function linhasDoGrupo() {
+        const naGrade = pacientesDoLote();
+        if (grupoAtivo.people_count >= MAX_PESSOAS_GRUPO) return Math.max(1, naGrade.size);
+        const foraDaGrade = grupoAtivo.pacientes.filter((p) => !naGrade.has(p.patient_id)).length;
+        return Math.max(1, grupoAtivo.people_count - foraDaGrade);
+    }
+
+    // A grade passa a ter n linhas: cria as que faltam e tira as vazias que sobram.
     function ajustarLinhas(n) {
         n = Math.min(n, MAX_LINHAS);
         const data = tbody.rows[tbody.rows.length - 1]?.querySelector('.l-date').value || defaultServiceDateBr();
@@ -546,7 +631,7 @@
         grupoDesc.value = grupo ? grupo.description : '';
         grupoData.value = grupo ? grupo.group_date : defaultServiceDate();
         grupoHora.value = grupo ? grupo.group_time : '';
-        grupoPessoas.value = grupo ? grupo.people_count : '';
+        grupoPessoas.value = grupo && grupo.people_count < MAX_PESSOAS_GRUPO ? grupo.people_count : '';
         const { first, last } = monthBounds(month);
         grupoData.min = first;
         grupoData.max = last;
@@ -561,7 +646,7 @@
     function cancelarGrupo() {
         grupoModal.style.display = 'none';
         editandoGrupo = null;
-        prof.focus();
+        focarInicio();
     }
 
     let salvandoGrupo = false;
@@ -569,15 +654,15 @@
         if (salvandoGrupo) return;
         const month = selectedMonth();
         const descricao = grupoDesc.value.trim();
-        const pessoas = parseInt(grupoPessoas.value, 10);
+        // Só data e horário são obrigatórios; sem quantidade vale o máximo.
+        const pessoas = grupoPessoas.value === '' && !grupoPessoas.validity.badInput ? MAX_PESSOAS_GRUPO : Number(grupoPessoas.value);
         let ok = true;
         const marcarSeVazio = (el, valido) => { el.classList.toggle('input-invalid', !valido); if (!valido) ok = false; };
-        marcarSeVazio(grupoDesc, !!descricao);
         marcarSeVazio(grupoData, !!grupoData.value && grupoData.value.slice(0, 7) === month);
         marcarSeVazio(grupoHora, /^\d{1,2}:\d{2}$/.test(grupoHora.value));
-        marcarSeVazio(grupoPessoas, pessoas >= 1 && pessoas <= MAX_PESSOAS_GRUPO);
+        marcarSeVazio(grupoPessoas, Number.isInteger(pessoas) && pessoas >= 1 && pessoas <= MAX_PESSOAS_GRUPO);
         if (!ok) {
-            showToast(`Preencha a descrição, uma data da competência ${month.slice(5)}/${month.slice(0, 4)}, o horário e de 1 a ${MAX_PESSOAS_GRUPO} pessoas`, 'error');
+            showToast(`Preencha uma data da competência ${month.slice(5)}/${month.slice(0, 4)} e o horário; a quantidade de pessoas, se informada, vai de 1 a ${MAX_PESSOAS_GRUPO}`, 'error');
             grupoModal.querySelector('.input-invalid')?.focus();
             return;
         }
@@ -695,7 +780,7 @@
             return;
         }
         await carregarGrupos();
-        ajustarLinhas(Math.max(total, tbody.rows.length));
+        if (grupoAtivo) ajustarLinhas(Math.max(linhasDoGrupo(), tbody.rows.length));
         showToast(`Grupo nº ${grupoAtivo?.numero ?? ''} ampliado para ${total} pessoa(s)`);
         acoes.sim?.();
     }
@@ -712,12 +797,8 @@
     function duplicadosSalvos(pacId, iso) {
         if (!pacId || !iso || !profs.length) return [];
         const grupoId = grupoAtivo ? grupoAtivo.id : null;
-        const repetidos = [];
-        procs.forEach((x) => profs.forEach((pf) => {
-            if (lancados.some((r) => r.service_date === iso && r.patient_id === pacId && r.professional_id === pf.id &&
-                r.procedure_id === x.id && (r.group_id ?? null) === grupoId)) repetidos.push({ proc: x, prof: pf });
-        }));
-        return repetidos;
+        return combinacoes().filter(({ proc: x, prof: pf }) => lancados.some((r) => r.service_date === iso &&
+            r.patient_id === pacId && r.professional_id === pf.id && r.procedure_id === x.id && (r.group_id ?? null) === grupoId));
     }
 
     let avisoAoFechar = null;
@@ -755,62 +836,53 @@
         desenharAvulsos();
     }
 
-    // ── Aba "Avulsos": lançamentos fora de grupo, por data e paciente ──────
-    const chaveRegistro = (r) => `${r.patient_id}|${r.service_date}|${r.procedure_id}|${r.professional_id}`;
+    // ── Aba "Avulsos": lançamentos fora de grupo, na ordem em que foram feitos ──
+    const chaveRegistro = (r) => `${r.patient_id}|${r.service_date}|${r.procedure_id}|${r.professional_id}|${r.group_id || ''}`;
+
+    // Só os registros salvos desde que a caixa foi aberta, por ordem de lançamento.
+    function daSessao(registros) {
+        return registros.filter((r) => sessao.has(chaveRegistro(r)))
+            .map((r) => ({ ...r, ...sessao.get(chaveRegistro(r)) }))
+            .sort((a, b) => a.ordem - b.ordem);
+    }
 
     function desenharAvulsos() {
-        const avulsos = lancados.filter((r) => !r.group_id && sessao.has(chaveRegistro(r)));
+        const avulsos = daSessao(lancados.filter((r) => !r.group_id));
         document.getElementById('loteAbaAvulsosN').textContent = avulsos.length ? `(${avulsos.length})` : '';
         if (!avulsos.length) {
-            avulsosBox.innerHTML = '<div class="lote-lanc-vazio">Nenhum lançamento avulso desde que a tela foi aberta ou limpa.</div>';
+            avulsosBox.innerHTML = '<div class="lote-lanc-vazio">Nenhum lançamento avulso desde que a tela foi aberta.</div>';
             return;
         }
         const pac = new Map(PACIENTES_DATA.map((p) => [p.id, p]));
         const proc = new Map(PROCEDIMENTOS_DATA.map((p) => [p.id, p]));
         const prf = new Map(PROFISSIONAIS_DATA.map((p) => [p.id, p]));
-        const dias = new Map();
+        // Um bloco por linha digitada (lote + paciente + data).
+        const blocos = new Map();
         avulsos.forEach((r) => {
-            if (!dias.has(r.service_date)) dias.set(r.service_date, new Map());
-            const porPac = dias.get(r.service_date);
-            if (!porPac.has(r.patient_id)) porPac.set(r.patient_id, []);
-            porPac.get(r.patient_id).push(r);
+            const chave = `${r.lote}|${r.patient_id}|${r.service_date}`;
+            if (!blocos.has(chave)) blocos.set(chave, []);
+            blocos.get(chave).push(r);
         });
-        avulsosBox.innerHTML = Array.from(dias.keys()).sort().reverse().map((iso) => {
-            const porPac = dias.get(iso);
-            const nRegs = Array.from(porPac.values()).reduce((n, l) => n + l.length, 0);
-            const fechado = retraidos.has('dia:' + iso);
-            const pacientes = Array.from(porPac.entries())
-                .map(([id, regs]) => ({ p: pac.get(id), regs }))
-                .sort((a, b) => (a.p?.name || '').localeCompare(b.p?.name || '', 'pt-BR'));
-            const corpo = pacientes.map(({ p, regs }, i) => `
-                <div class="grp-pac${regs.some((r) => recentes.has(chaveRegistro(r))) ? ' novo' : ''}">
-                    <div class="grp-pac-nome" title="${escapeHtml(p?.name || '')}">${i + 1}) ${escapeHtml(p?.name || 'Paciente')}${p?.prontuario ? ` <span>– pront: ${escapeHtml(p.prontuario)}</span>` : ''}</div>
-                    <ul class="grp-procs">${regs.map((r) => {
-                        const pr = proc.get(r.procedure_id);
-                        const nomeProc = pr ? pr.label.replace(/^\S+\s+—\s+/, '') : 'Procedimento';
-                        return `<li><span class="grp-check">✓</span>
-                            <span class="grp-proc" title="${escapeHtml(pr?.label || '')}">${escapeHtml(nomeProc)}${r.quantity > 1 ? ` <span class="grp-qtd">${r.quantity}x</span>` : ''}</span>
-                            <span class="grp-prof" title="${escapeHtml(prf.get(r.professional_id)?.name || '')}">${escapeHtml(prf.get(r.professional_id)?.name || '—')}</span></li>`;
-                    }).join('')}</ul>
-                </div>`).join('');
-            return `<div class="avs-dia grp-card${fechado ? ' retraido' : ''}" data-dia="${iso}">
-                <div class="grp-cab" title="Clique para fechar ou abrir este dia">
-                    <span class="grp-seta" aria-hidden="true"></span>
-                    <span class="grp-titulo">📅 ${dataBr(iso)}</span>
-                    <span class="grp-vagas">${porPac.size} paciente(s) · ${nRegs} atend.</span>
-                </div>
-                <div class="grp-corpo">${corpo}</div>
+        avulsosBox.innerHTML = '<div class="avs-lista">' + Array.from(blocos.values()).map((regs, i) => {
+            const p = pac.get(regs[0].patient_id);
+            return `<div class="grp-pac${regs.some((r) => recentes.has(chaveRegistro(r))) ? ' novo' : ''}">
+                <div class="grp-pac-nome" title="${escapeHtml(p?.name || '')}">${i + 1}) ${dataBr(regs[0].service_date)} – ${escapeHtml(p?.name || 'Paciente')}${p?.prontuario ? ` <span>– pront: ${escapeHtml(p.prontuario)}</span>` : ''}</div>
+                <ul class="grp-procs">${regs.map((r) => {
+                    const pr = proc.get(r.procedure_id);
+                    const nomeProc = pr ? pr.label.replace(/^\S+\s+—\s+/, '') : 'Procedimento';
+                    const nomeProf = prf.get(r.professional_id)?.name || '';
+                    return `<li><span class="grp-check">✓</span>
+                        <span class="grp-proc" title="${escapeHtml(pr?.label || '')}">${escapeHtml(nomeProc)}</span>
+                        <span class="grp-prof" title="${escapeHtml(nomeProf)}">${escapeHtml(nomeProf || '—')}</span></li>`;
+                }).join('')}</ul>
             </div>`;
-        }).join('');
+        }).join('') + '</div>';
     }
 
-    avulsosBox.addEventListener('click', (e) => {
-        const dia = e.target.closest('.avs-dia');
-        if (!dia || !e.target.closest('.grp-cab')) return;
-        const chave = 'dia:' + dia.dataset.dia;
-        if (retraidos.has(chave)) retraidos.delete(chave); else retraidos.add(chave);
-        desenharAvulsos();
-    });
+    // Deixa à vista o último lançamento salvo.
+    function mostrarUltimo(caixa) {
+        Array.from(caixa.querySelectorAll('.grp-pac.novo')).pop()?.scrollIntoView({ block: 'nearest' });
+    }
 
     function mostrarAba(nome) {
         aba = nome;
@@ -830,13 +902,12 @@
         // Procedimentos: Enter com o campo vazio segue para a grade.
         if (el === procInput) {
             if (procInput.value.trim() || !procs.length) return;
-            focarCelula(tbody.rows[0], primeiraCelula());
+            focarInicio();
             return;
         }
-        if (!tr) { focarCelula(tbody.rows[0], primeiraCelula()); return; }
+        if (!tr) { focarInicio(); return; }
         if (el.classList.contains('l-date')) return focarCelula(tr, 'l-pac');
-        if (el.classList.contains('l-pac')) return focarCelula(tr, 'l-qty');
-        // quantidade: segue para o paciente da próxima linha (cria se for a última)
+        // paciente (a quantidade é fixa): segue para o da próxima linha (cria se for a última)
         const prox = tr.nextElementSibling || (tbody.rows.length < MAX_LINHAS ? novaLinhaApos(tr) : null);
         if (prox) focarCelula(prox, 'l-pac'); else saveBtn.focus();
     }
@@ -846,8 +917,8 @@
         if (!tr) return;
         const alvo = delta > 0 ? tr.nextElementSibling : tr.previousElementSibling;
         if (!alvo) return;
-        const classe = ['l-date', 'l-pac', 'l-qty'].find((c) => el.classList.contains(c));
-        focarCelula(alvo, classe);
+        const classe = ['l-date', 'l-pac'].find((c) => el.classList.contains(c));
+        if (classe) focarCelula(alvo, classe);
     }
 
     modal.addEventListener('input', (e) => {
@@ -888,7 +959,7 @@
             }
         }
         if (e.key === 'Enter' && el.tagName === 'INPUT') { e.preventDefault(); proximo(el); return; }
-        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && el.closest('tbody') && el.type !== 'number') {
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && el.closest('tbody')) {
             e.preventDefault();
             moverLinha(el, e.key === 'ArrowDown' ? 1 : -1);
         }
@@ -995,7 +1066,6 @@
             if (linhaVazia(tr)) return;
             const dateEl = tr.querySelector('.l-date');
             const pacEl = tr.querySelector('.l-pac');
-            const qtyEl = tr.querySelector('.l-qty');
             const msgEl = tr.querySelector('.l-msg');
             const problemas = [];
 
@@ -1013,8 +1083,6 @@
                 problemas.push('já lançado com a mesma data, profissional, procedimento e grupo');
             }
             if (iso && pacEl.dataset.id) vistos.add(`${pacEl.dataset.id}|${iso}`);
-            const qty = parseInt(qtyEl.value, 10);
-            if (!(qty >= 1)) { marcar(qtyEl, 'Quantidade mínima 1'); problemas.push('quantidade inválida'); }
 
             if (problemas.length) {
                 tr.classList.add('lote-erro');
@@ -1023,7 +1091,7 @@
                 return;
             }
             // Um registro por procedimento e por profissional do lote.
-            procs.forEach(({ id: procId }) => profs.forEach(({ id: profId }) => {
+            combinacoes().forEach(({ proc: { id: procId }, prof: { id: profId } }) => {
                 const profData = PROFISSIONAIS_DATA.find((p) => p.id === profId);
                 const item = {
                     service_month: month,
@@ -1031,7 +1099,7 @@
                     patient_id: pacEl.dataset.id,
                     professional_id: profId,
                     procedure_id: procId,
-                    quantity: qty,
+                    quantity: 1,
                     local_realizacao: document.getElementById('loteLocal').value,
                     srv: document.getElementById('loteSrv').value,
                     cls: document.getElementById('loteCls').value,
@@ -1041,7 +1109,7 @@
                 const proc = PROCEDIMENTOS_DATA.find((p) => p.id === procId);
                 if (proc?.code === AUTH_PROC_CODE && authInput.value.trim()) item.authorization = authInput.value.trim();
                 itens.push({ tr, item });
-            }));
+            });
         });
 
         if (!itens.length && !erros.length) { showToast('Preencha ao menos um paciente', 'error'); return null; }
@@ -1071,7 +1139,8 @@
             if (resp.ok) {
                 showToast(`${corpo.criados} registro(s) salvo(s)`);
                 recentes = new Set(itens.map((x) => chaveRegistro(x.item)));
-                recentes.forEach((k) => sessao.add(k));
+                nLote++;
+                recentes.forEach((k) => sessao.set(k, { lote: nLote, ordem: sessao.size }));
                 await depoisDeSalvar();
                 return;
             }
@@ -1094,96 +1163,60 @@
         }
     }
 
-    // Dentro de um grupo os mesmos pacientes costumam receber outro
-    // procedimento com outro profissional (é assim que o grupo se monta): a
-    // grade continua como está e só o profissional e os procedimentos são
-    // limpos. Fora de um grupo, a grade é zerada como antes.
-    async function depoisDeSalvar() {
-        if (grupoAtivo) {
-            prof.value = ''; prof.dataset.id = '';
-            profs = [];
-            procs = [];
-            authInput.value = '';
-            desenharProfs();
-            aplicarProcDoGrupo();
-            mostrarAba('grupos');
-            limparErros();
-            await Promise.all([carregarGrupos(), carregarLancados()]);
-            try { await refreshRegistrosList('', { scroll: false }); } catch (err) { /* lista atualiza ao fechar */ }
-            prof.focus();
-            return;
-        }
-        const ultimaData = tbody.rows[tbody.rows.length - 1]?.querySelector('.l-date').value || defaultServiceDateBr();
+    // Esvazia o que foi digitado: pacientes, profissionais, procedimentos e
+    // autorização. Local, SRV e CLS ficam, e o quadro da direita não muda.
+    function limparDigitacao(data) {
+        fecharDrop();
         tbody.innerHTML = '';
-        const nova = criarLinha({ data: ultimaData });
-        mostrarAba('avulsos');
+        [prof, procInput].forEach((el) => { el.value = ''; el.dataset.id = ''; });
+        profs = [];
+        procs = [];
+        modelo = null;
+        authInput.value = '';
+        limparErros();
+        criarLinha({ data });
+        desenharProfs();
+        desenharProcs();
+    }
+
+    // A tela se limpa sozinha depois de cada lançamento. Fora de um grupo fica
+    // só a última data digitada; dentro dele, continua no grupo e já traz os
+    // profissionais e procedimentos lançados, para o próximo paciente.
+    async function depoisDeSalvar() {
+        const emGrupo = !!grupoAtivo;
+        limparDigitacao(tbody.rows[tbody.rows.length - 1]?.querySelector('.l-date').value || defaultServiceDateBr());
+        mostrarAba(emGrupo ? 'grupos' : 'avulsos');
         await Promise.all([carregarGrupos(), carregarLancados()]);
-        avulsosBox.querySelector('.grp-pac.novo')?.scrollIntoView({ block: 'nearest' });
+        if (grupoAtivo) {
+            ajustarLinhas(linhasDoGrupo());
+            repetirDoGrupo();
+        }
+        mostrarUltimo(emGrupo ? gruposBox : avulsosBox);
+        focarInicio();
         try { await refreshRegistrosList('', { scroll: false }); } catch (err) { /* lista atualiza ao fechar */ }
-        focarCelula(nova, 'l-pac');
     }
 
     // ── Abrir / fechar ─────────────────────────────────────────────────────
     async function abrir(grupoId = null) {
         collapseSidebarForModal();
         document.getElementById('loteTitulo').textContent = `Digitação RAAS — competência ${selectedMonth().slice(5)}/${selectedMonth().slice(0, 4)}`;
-        tbody.innerHTML = '';
-        prof.value = ''; prof.dataset.id = '';
-        procInput.value = ''; procInput.dataset.id = '';
-        procs = [];
-        profs = [];
         recentes = new Set();
-        sessao = new Set();
+        sessao = new Map();
+        nLote = 0;
+        lancados = [];
         grupoAtivo = null;
         grupos = [];
         retraidos.clear();
-        authInput.value = '';
-        limparErros();
-        desenharProcs();
-        desenharProfs();
-        criarLinha({ data: defaultServiceDateBr() });
+        limparDigitacao(defaultServiceDateBr());
+        desenharAvulsos();
         mostrarAba('grupos');
         desenharGrupos();
         atualizarBarraGrupo();
         modal.style.display = 'flex';
-        prof.focus();
+        focarInicio();
         await Promise.all([carregarGrupos(), carregarLancados()]);
         const grupo = grupoId && grupos.find((g) => g.id === grupoId);
-        if (grupo) entrarNoGrupo(grupo, true);
-    }
-
-    // Limpa o que foi digitado (grade, profissionais, procedimentos e
-    // autorização) sem fechar a janela. Dentro de um grupo, continua no
-    // grupo: a grade volta a ter uma linha por pessoa e o atendimento em
-    // grupo volta a ser escolhido.
-    function limparTela() {
-        const temDados = Array.from(tbody.rows).some((tr) => !linhaVazia(tr))
-            || profs.length || procs.some((x) => !ehProcGrupo(x.id)) || authInput.value.trim();
-        if (temDados && !confirm('Limpar tudo o que foi digitado (pacientes, profissionais e procedimentos)?')) return;
-        fecharDrop();
-        tbody.innerHTML = '';
-        prof.value = ''; prof.dataset.id = '';
-        procInput.value = ''; procInput.dataset.id = '';
-        profs = [];
-        procs = [];
-        recentes = new Set();
-        sessao = new Set();
-        authInput.value = '';
-        limparErros();
-        desenharProfs();
-        criarLinha({ data: defaultServiceDateBr() });
-        if (grupoAtivo) {
-            aplicarDataDoGrupo();
-            ajustarLinhas(grupoAtivo.people_count);
-        }
-        aplicarProcDoGrupo();
-        desenharProcs();
-        numerar();
-        atualizarAutorizacao();
-        atualizarResumo();
-        desenharGrupos();
-        desenharAvulsos();
-        prof.focus();
+        if (grupo) entrarNoGrupo(grupo, { comPacientes: true });
     }
 
     function fechar(forcar = false) {
@@ -1208,7 +1241,6 @@
 
     window.openLote = abrir;
     window.closeLote = () => fechar();
-    window.limparLote = limparTela;
     window.saveLote = salvar;
     window.lancarGrupoLote = () => abrirDialogoGrupo(null);
     window.editarGrupoLote = () => { if (grupoAtivo) abrirDialogoGrupo(grupoAtivo); };
@@ -1216,7 +1248,7 @@
     window.escolherGrupoLote = escolherGrupoExistente;
     window.confirmarGrupoLote = confirmarGrupo;
     window.cancelarGrupoLote = cancelarGrupo;
-    window.sairDoGrupoLote = sairDoGrupo;
+    window.sairDoGrupoLote = () => { sairDoGrupo(); focarInicio(); };
     window.alternarModoGruposLote = () => { soPacientes = !soPacientes; desenharGrupos(); };
     window.mostrarAbaLote = mostrarAba;
     window.responderExcessoLote = responderExcesso;

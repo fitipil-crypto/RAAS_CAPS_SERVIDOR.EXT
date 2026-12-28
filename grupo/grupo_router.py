@@ -18,6 +18,9 @@ router = APIRouter(prefix="/api/grupos", tags=["Grupos de atendimento"])
 
 MSG_NAO_ENCONTRADO = "Grupo não encontrado"
 MSG_DUPLICADO = "Já existe um grupo com essa descrição, data e horário"
+MSG_DUPLICADO_SEM_DESCRICAO = (
+    "Já existe um grupo sem descrição nessa data e horário: informe uma descrição para diferenciar"
+)
 MSG_DATA_COM_REGISTROS = "O grupo já tem atendimentos lançados: exclua-os antes de mudar a data"
 MSG_MENOS_PESSOAS = "O grupo já tem {atual} paciente(s): a quantidade de pessoas não pode ser menor"
 MSG_COM_REGISTROS = "O grupo tem atendimentos lançados e não pode ser excluído"
@@ -28,6 +31,10 @@ def _obter_ou_404(db: Session, grupo_id: str):
     if not grupo:
         raise HTTPException(status_code=404, detail=MSG_NAO_ENCONTRADO)
     return grupo
+
+
+def _msg_duplicado(description: str) -> str:
+    return MSG_DUPLICADO if description else MSG_DUPLICADO_SEM_DESCRICAO
 
 
 def _resposta(grupo, numero: int) -> GrupoResposta:
@@ -55,7 +62,7 @@ def obter_grupo(grupo_id: str, request: Request, db: Session = Depends(get_db)):
 def criar_grupo(data: GrupoCriar, request: Request, db: Session = Depends(get_db)):
     require_role(request, db, *PERFIS_LANCAMENTO)
     if GrupoService.existe_igual(db, data.description, data.group_date, data.group_time):
-        raise HTTPException(status_code=400, detail=MSG_DUPLICADO)
+        raise HTTPException(status_code=400, detail=_msg_duplicado(data.description))
     grupo = GrupoService.criar(db, data)
     return _resposta(grupo, GrupoService.numero_de(db, grupo))
 
@@ -79,7 +86,7 @@ def atualizar_grupo(grupo_id: str, data: GrupoAtualizar, request: Request, db: S
         novos.get("group_time", atual.group_time),
         excluir_id=grupo_id,
     ):
-        raise HTTPException(status_code=400, detail=MSG_DUPLICADO)
+        raise HTTPException(status_code=400, detail=_msg_duplicado(novos.get("description", atual.description)))
 
     grupo = GrupoService.atualizar(db, grupo_id, data)
     return _resposta(grupo, GrupoService.numero_de(db, grupo))
