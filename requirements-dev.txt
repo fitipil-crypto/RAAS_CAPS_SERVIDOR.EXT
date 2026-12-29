@@ -2,9 +2,9 @@
 
 # Test
 pytest==9.1.1
-pytest-cov==7.0.0
+pytest-cov==7.1.0
 httpx==0.28.1
 
 # Qualidade e segurança
-ruff==0.15.12
-pip-audit==2.9.0
+ruff==0.17.6
+pip-audit==2.10.1
