@@ -411,6 +411,8 @@ def test_solicitacao_tem_prazo_de_15_dias_e_pode_ser_resolvida(auth_client):
     assert resp.status_code == 200
     sol = resp.json()
     prazo = datetime.fromisoformat(sol["prazo_em"])
+    if prazo.tzinfo:  # o PostgreSQL devolve a data com fuso; o SQLite, sem
+        prazo = prazo.astimezone(timezone.utc).replace(tzinfo=None)
     assert 14 <= (prazo - _utc()).days <= 15
     assert sol["status"] == "aberta" and sol["atrasada"] is False
 

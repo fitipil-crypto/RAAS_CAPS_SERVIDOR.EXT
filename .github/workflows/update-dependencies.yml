@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  contents: read
   issues: write
 
 jobs:
@@ -39,6 +40,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           title="Alert: dependências desatualizadas"
+          # Sem a etiqueta no repositório, o "gh issue create" falha.
+          gh label create dependencies --repo "$REPO" --color 0366d6 --description "Atualização de dependências" --force
           existing=$(gh issue list --repo "$REPO" --label dependencies --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ ! -s outdated.md ]; then
             [ -n "$existing" ] && gh issue close "$existing" --repo "$REPO" --comment "Todas as dependências estão atualizadas."

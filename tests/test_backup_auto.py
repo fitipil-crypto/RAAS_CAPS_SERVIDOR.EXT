@@ -45,7 +45,8 @@ def test_executar_grava_zip_completo_e_remove_antigos(auth_client, tmp_path):
     with zipfile.ZipFile(novo) as z:
         nomes = z.namelist()
     assert "backup.json" in nomes and "LEIA-ME.txt" in nomes
-    assert any(n.endswith(".db") for n in nomes)  # cópia completa do banco SQLite
+    # A cópia completa do banco só existe no SQLite; no PostgreSQL ela é do pg_dump.
+    assert any(n.endswith(".db") for n in nomes) == (auto._caminho_sqlite() is not None)
     c = auth_client.get("/api/backup/auto").json()
     assert c["ultimo_ok"] is True and novo.name in c["ultima_msg"]
 
