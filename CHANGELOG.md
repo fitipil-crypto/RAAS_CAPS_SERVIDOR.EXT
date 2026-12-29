@@ -60,9 +60,9 @@ versão, renomeie essa seção para o número e a data, e marque o commit com
   "Limpar tela" saiu); o quadro da direita segue a ordem de lançamento, e não a
   data, enquanto a janela está aberta; num grupo já criado, os profissionais e
   procedimentos já lançados se repetem para o próximo paciente. O cursor começa
-  no dia do primeiro lançamento, que pisca em azul claro, e [Enter] segue para o
-  paciente e, dele, para o dia da linha seguinte. Clicar na data seleciona o dia,
-  e dia fora do mês da competência é recusado na hora.
+  em Profissionais; [Enter] segue para os procedimentos, o dia do primeiro
+  lançamento (que pisca em azul claro), o paciente e, dele, para o dia da linha
+  seguinte. Clicar na data seleciona o dia, e dia fora do mês da competência é recusado na hora.
 - **Grupos:** só data e horário são obrigatórios; descrição e quantidade de
   pessoas passaram a ser opcionais.
 - **Quantidade** sempre 1 em tudo o que se digita (lote, correção de registro e

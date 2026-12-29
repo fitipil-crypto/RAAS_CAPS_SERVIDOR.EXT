@@ -122,7 +122,7 @@ SECOES = [
         "passos": [
             "Em **Registros RAAS**, confira a **competência** no topo e clique em **⚡ Digitação RAAS**.",
             "No alto, escolha os **profissionais**, os **procedimentos**, o local (CAPS ou Território), o SRV e o CLS: valem para todos os pacientes da grade. Digite parte do nome ou do código e [[Enter]] escolhe a sugestão marcada.",
-            "Ao abrir a tela, e depois de cada lançamento, o cursor cai no **dia** do primeiro lançamento, piscando em azul claro. Digite só o dia (`5` ou `05`) e tecle [[Enter]] para ir ao paciente. Clicar na data também seleciona o dia.",
+            "Ao abrir a tela, e depois de cada lançamento avulso, o cursor começa em **Profissionais**. Com o campo vazio, [[Enter]] segue para os procedimentos e, deles, para o **dia** do primeiro lançamento, que pisca em azul claro. Digite só o dia (`5` ou `05`) e tecle [[Enter]] para ir ao paciente. Clicar na data também seleciona o dia.",
             "A data tem de ser da **competência aberta**: um dia que não existe, ou de outro mês, é recusado na hora. Para lançar em outro mês, troque a competência em Registros RAAS.",
             "Digite o **paciente** (nome, prontuário ou CNS) e tecle [[Enter]]: o cursor vai para o dia da linha seguinte, que já vem com a mesma data. No campo de procedimentos vazio, [[Enter]] leva ao próximo dia a preencher.",
             "Cada paciente recebe um registro para cada procedimento **e para cada profissional** escolhido. O rodapé mostra a conta antes de salvar. A **quantidade é sempre 1** e não se digita.",

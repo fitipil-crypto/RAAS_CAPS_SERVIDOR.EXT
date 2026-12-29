@@ -408,10 +408,11 @@
         return false;
     }
 
-    // Onde a digitação começa: o dia do 1º lançamento. Num grupo a data é a do
-    // grupo e não se digita, então começa no paciente.
+    // Onde a digitação começa: nos profissionais. Se já estiverem preenchidos
+    // (ex.: repetidos do grupo), no 1º lançamento: o dia ou, num grupo, o paciente.
     function focarInicio() {
-        focarCelula(tbody.rows[0], primeiraCelula());
+        if (!profs.length) prof.focus();
+        else focarCelula(tbody.rows[0], primeiraCelula());
     }
 
     // ── Datas ──────────────────────────────────────────────────────────────
@@ -605,7 +606,8 @@
         desenharGrupos();
         atualizarBarraGrupo();
         gruposBox.querySelector('.grp-card.ativo')?.scrollIntoView({ block: 'nearest' });
-        focarCelula(Array.from(tbody.rows).find(linhaVazia) || tbody.rows[0], 'l-pac');
+        if (!profs.length) prof.focus();
+        else focarCelula(Array.from(tbody.rows).find(linhaVazia) || tbody.rows[0], 'l-pac');
     }
 
     function sairDoGrupo() {
