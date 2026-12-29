@@ -381,9 +381,31 @@
         const el = tr?.querySelector('.' + classe);
         if (!el) return;
         el.focus();
-        // Na data, só o dia (os dois primeiros dígitos) fica selecionado.
-        if (classe === 'l-date' && /^\d{2}\//.test(el.value)) el.setSelectionRange(0, 2);
-        else el.select?.();
+        if (classe === 'l-date') selecionarDia(el); else el.select?.();
+    }
+
+    // Na data, só o dia (os dois primeiros dígitos) fica selecionado.
+    function selecionarDia(el) {
+        if (/^\d{2}\//.test(el.value)) el.setSelectionRange(0, 2); else el.select();
+    }
+
+    // Próximo lançamento a digitar: a primeira linha ainda sem paciente (cria se
+    // não houver).
+    function focarProximoLancamento() {
+        const tr = Array.from(tbody.rows).find(linhaVazia)
+            || (tbody.rows.length < MAX_LINHAS ? novaLinhaApos(tbody.rows[tbody.rows.length - 1]) : null);
+        if (tr) focarCelula(tr, primeiraCelula()); else saveBtn.focus();
+    }
+
+    // Só vale dia que existe no mês da competência; senão o cursor fica na data.
+    function dataValida(el) {
+        const month = selectedMonth();
+        if (parseData(el.value, month)?.slice(0, 7) === month) return true;
+        marcar(el, 'Dia inválido');
+        const ultimo = new Date(+month.slice(0, 4), +month.slice(5), 0).getDate();
+        showToast(`Digite um dia de 01 a ${ultimo} da competência ${month.slice(5)}/${month.slice(0, 4)}`, 'error');
+        selecionarDia(el);
+        return false;
     }
 
     // Onde a digitação começa: o dia do 1º lançamento. Num grupo a data é a do
@@ -899,17 +921,21 @@
         const tr = el.closest('tr');
         // Profissionais: Enter com o campo vazio segue para os procedimentos.
         if (el === prof) { if (!prof.value.trim() && profs.length) procInput.focus(); return; }
-        // Procedimentos: Enter com o campo vazio segue para a grade.
+        // Procedimentos: Enter com o campo vazio segue para o próximo dia de atendimento.
         if (el === procInput) {
             if (procInput.value.trim() || !procs.length) return;
-            focarInicio();
+            focarProximoLancamento();
             return;
         }
         if (!tr) { focarInicio(); return; }
-        if (el.classList.contains('l-date')) return focarCelula(tr, 'l-pac');
-        // paciente (a quantidade é fixa): segue para o da próxima linha (cria se for a última)
+        if (el.classList.contains('l-date')) {
+            if (el.readOnly || dataValida(el)) focarCelula(tr, 'l-pac');
+            return;
+        }
+        // paciente (a quantidade é fixa): segue para o dia da próxima linha (cria se
+        // for a última); num grupo, a data é a do grupo e segue para o paciente
         const prox = tr.nextElementSibling || (tbody.rows.length < MAX_LINHAS ? novaLinhaApos(tr) : null);
-        if (prox) focarCelula(prox, 'l-pac'); else saveBtn.focus();
+        if (prox) focarCelula(prox, primeiraCelula()); else saveBtn.focus();
     }
 
     function moverLinha(el, delta) {
@@ -983,6 +1009,11 @@
 
     tbody.addEventListener('click', (e) => {
         if (e.target.closest('.l-del')) removerLinha(e.target.closest('tr'));
+        // Clicar na data seleciona o dia, como ao chegar nela pelo Enter.
+        else if (e.target.classList.contains('l-date') && !e.target.readOnly) selecionarDia(e.target);
+    });
+    tbody.addEventListener('keyup', (e) => {
+        if (e.key === 'Tab' && e.target.classList.contains('l-date')) selecionarDia(e.target);
     });
 
     // Colar várias linhas (ex.: lista de prontuários/nomes) na coluna Paciente
@@ -1255,7 +1286,7 @@
     window.fecharAvisoLote = fecharAviso;
     window.addLoteRow = () => {
         const nova = novaLinhaApos(tbody.rows[tbody.rows.length - 1]);
-        if (nova) focarCelula(nova, 'l-pac');
+        if (nova) focarCelula(nova, primeiraCelula());
     };
 
     // Vindo da tela Grupos ("＋ Novos lançamentos"): abre o lote já no grupo,

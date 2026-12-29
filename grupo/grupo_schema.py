@@ -49,6 +49,12 @@ class GrupoCriar(GrupoBase):
     pass
 
 
+class GrupoRestaurar(GrupoBase):
+    """Grupo vindo de um backup: leva também o que o sistema calcula ao criar."""
+    service_month: str
+    created_seq: int = 0
+
+
 class GrupoAtualizar(BaseModel):
     description: Optional[str] = Field(default=None, max_length=MAX_DESCRICAO)
     group_date: Optional[str] = None

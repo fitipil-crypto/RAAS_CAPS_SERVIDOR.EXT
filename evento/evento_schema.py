@@ -18,6 +18,21 @@ class EventoCriar(EventoBase):
     pass
 
 
+class EventoRestaurar(EventoBase):
+    """Evento vindo de um backup."""
+    service_month: str
+
+
+class EventoPacienteRestaurar(BaseModel):
+    event_id: str
+    patient_id: str
+
+
+class EventoRegistroRestaurar(BaseModel):
+    event_id: str
+    registro_id: str
+
+
 class EventoAtualizar(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     event_date: Optional[str] = None

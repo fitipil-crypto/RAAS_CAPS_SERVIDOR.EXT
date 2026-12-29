@@ -19,6 +19,10 @@ from procedimento.procedimento_schema import ProcedimentoCriar
 from registro.registro_model import Registro
 from registro.registro_service import RegistroService
 from registro.registro_schema import RegistroCriar
+from grupo.grupo_model import Grupo
+from grupo.grupo_schema import GrupoRestaurar
+from evento.evento_model import Evento, EventoPaciente, EventoRegistro
+from evento.evento_schema import EventoPacienteRestaurar, EventoRegistroRestaurar, EventoRestaurar
 from config.config_service import ConfigService
 
 _SECOES = ("patients", "professionals", "procedures", "records")
@@ -48,6 +52,8 @@ class BackupService:
         profissionais = ProfissionalService.listar_todos(db)
         procedimentos = ProcedimentoService.listar_todos(db)
         registros = RegistroService.listar_todos(db)
+        grupos = db.query(Grupo).order_by(Grupo.created_seq).all()
+        eventos = db.query(Evento).order_by(Evento.event_date).all()
 
         # Com uma unidade selecionada, o escopo faz o backup sair só com os dados
         # dela — o que é útil para enviar a um CAPS. O campo abaixo registra isso
@@ -88,7 +94,45 @@ class BackupService:
                 {c.name: getattr(r, c.name) for c in r.__table__.columns}
                 for r in registros
             ],
+            "groups": [
+                {c.name: getattr(g, c.name) for c in g.__table__.columns}
+                for g in grupos
+            ],
+            "events": [
+                {c.name: getattr(e, c.name) for c in e.__table__.columns}
+                for e in eventos
+            ],
+            # Participantes de cada evento e os atendimentos que ele gerou.
+            "event_patients": [
+                {"event_id": v.event_id, "patient_id": v.patient_id}
+                for v in BackupService._vinculos_de_eventos(db, EventoPaciente, eventos)
+            ],
+            "event_records": [
+                {"event_id": v.event_id, "registro_id": v.registro_id}
+                for v in BackupService._vinculos_de_eventos(db, EventoRegistro, eventos)
+            ],
         }
+
+    @staticmethod
+    def _vinculos_de_eventos(db: Session, modelo, eventos: list) -> list:
+        """Linhas de EventoPaciente/EventoRegistro desses eventos. Quem manda é a
+        unidade do evento: o vínculo criado em "Todas as unidades" não tem a sua."""
+        from sistema.escopo import sem_escopo
+        ids = {e.id for e in eventos}
+        if not ids:
+            return []
+        with sem_escopo():
+            return [v for v in db.query(modelo).all() if v.event_id in ids]
+
+    @staticmethod
+    def _apagar_eventos(db: Session) -> None:
+        """Apaga os eventos da unidade ativa (ou todos) com os vínculos deles."""
+        eventos = db.query(Evento).all()
+        for modelo in (EventoPaciente, EventoRegistro):
+            for vinculo in BackupService._vinculos_de_eventos(db, modelo, eventos):
+                db.delete(vinculo)
+        db.flush()
+        db.query(Evento).delete()
 
     @staticmethod
     def _validar_secao(data: dict, chave: str, schema, erros: list[str]) -> list[tuple]:
@@ -186,6 +230,13 @@ class BackupService:
         profissionais = BackupService._validar_secao(data, "professionals", ProfissionalCriar, erros)
         procedimentos = BackupService._validar_secao(data, "procedures", ProcedimentoCriar, erros)
         registros = BackupService._validar_secao(data, "records", RegistroCriar, erros)
+        # Backups antigos não têm grupos nem eventos. Nesse caso os que estão no
+        # banco ficam como estão: apagá-los perderia o que o arquivo não devolve.
+        tem_grupos, tem_eventos = "groups" in data, "events" in data
+        grupos = BackupService._validar_secao(data, "groups", GrupoRestaurar, erros)
+        eventos = BackupService._validar_secao(data, "events", EventoRestaurar, erros)
+        ev_pacientes = BackupService._validar_secao(data, "event_patients", EventoPacienteRestaurar, erros)
+        ev_registros = BackupService._validar_secao(data, "event_records", EventoRegistroRestaurar, erros)
         if erros:
             raise BackupInvalidoError(erros)
 
@@ -205,7 +256,7 @@ class BackupService:
 
         unidade = unidade_ativa()
         mapa_unid, nomes_no_arquivo = BackupService._mapear_unidades(
-            db, data, [o for secao in (pacientes, profissionais, registros) for *_, o in secao])
+            db, data, [o for secao in (pacientes, profissionais, registros, grupos, eventos) for *_, o in secao])
         origem = data.get("unidade_id")
         if unidade and origem and mapa_unid.get(origem) != unidade:
             raise BackupInvalidoError([
@@ -227,10 +278,11 @@ class BackupService:
                 return [item for item in secao if mapa_unid.get(item[2]) == unidade]
             pacientes, profissionais, registros = (
                 da_unidade(pacientes), da_unidade(profissionais), da_unidade(registros))
+            grupos, eventos = da_unidade(grupos), da_unidade(eventos)
             if not (pacientes or registros):
                 raise BackupInvalidoError(["este backup não tem dados da unidade selecionada"])
         elif not unidade:
-            desconhecidas = sorted({o for secao in (pacientes, profissionais, registros)
+            desconhecidas = sorted({o for secao in (pacientes, profissionais, registros, grupos, eventos)
                                     for *_, o in secao if o and o not in mapa_unid})
             if desconhecidas:
                 lista = ", ".join(nomes_no_arquivo.get(o, o) for o in desconhecidas)
@@ -247,6 +299,10 @@ class BackupService:
         log = []
         try:
             # Registros primeiro (referenciam os demais). Nenhum commit até o fim.
+            if tem_eventos:
+                BackupService._apagar_eventos(db)
+            if tem_grupos:
+                db.query(Grupo).delete()
             db.query(Registro).delete()
             db.query(Paciente).delete()
             db.query(Profissional).delete()
@@ -284,15 +340,49 @@ class BackupService:
                 id_map_proc = inserir(Procedimento, procedimentos)
                 log.append(f"{len(id_map_proc)} procedimentos restaurados")
 
-            for _, r, origem_linha in registros:
+            id_map_grupo = inserir(Grupo, grupos)
+            id_map_evento = inserir(Evento, eventos)
+            id_map_reg = {}
+            for old_id, r, origem_linha in registros:
                 r.patient_id = id_map_pat.get(r.patient_id, r.patient_id)
                 if r.professional_id:
                     r.professional_id = id_map_prof.get(r.professional_id, r.professional_id)
                 r.procedure_id = id_map_proc.get(r.procedure_id, r.procedure_id)
+                if r.group_id:
+                    r.group_id = id_map_grupo.get(r.group_id, r.group_id)
                 reg = Registro(id=str(uuid_lib.uuid4()), **r.model_dump())
                 reg.unidade_id = unidade_da_linha(origem_linha)
                 db.add(reg)
+                if old_id:
+                    id_map_reg[old_id] = reg.id
             log.append(f"{len(registros)} registros RAAS restaurados")
+
+            if tem_grupos:
+                log.append(f"{len(grupos)} grupos restaurados")
+            if tem_eventos:
+                unidade_do_evento = {old_id: unidade_da_linha(o) for old_id, _, o in eventos}
+                for modelo, campo, vinculos, mapa in (
+                    (EventoPaciente, "patient_id", ev_pacientes, id_map_pat),
+                    (EventoRegistro, "registro_id", ev_registros, id_map_reg),
+                ):
+                    for _, v, _ in vinculos:
+                        alvo = mapa.get(getattr(v, campo))
+                        # Fica de fora o que aponta para outra unidade ou já não existe.
+                        if v.event_id in id_map_evento and alvo:
+                            db.add(modelo(
+                                id=str(uuid_lib.uuid4()), event_id=id_map_evento[v.event_id],
+                                unidade_id=unidade_do_evento[v.event_id], **{campo: alvo}))
+                log.append(f"{len(eventos)} eventos restaurados")
+            else:
+                # Os eventos ficaram, mas pacientes e registros têm ids novos:
+                # religa as listas para não ficarem vazias.
+                mantidos = db.query(Evento).all()
+                for modelo, campo, mapa in ((EventoPaciente, "patient_id", id_map_pat),
+                                            (EventoRegistro, "registro_id", id_map_reg)):
+                    for v in BackupService._vinculos_de_eventos(db, modelo, mantidos):
+                        setattr(v, campo, mapa.get(getattr(v, campo), getattr(v, campo)))
+            if not (tem_grupos and tem_eventos):
+                log.append("Backup antigo, sem grupos e eventos: os que já estavam no sistema foram mantidos")
 
             if not unidade and por_linha:
                 contagem = {}

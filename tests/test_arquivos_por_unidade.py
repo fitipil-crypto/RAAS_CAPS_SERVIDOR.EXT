@@ -7,12 +7,15 @@ produção de outro, um arquivo importado entra na unidade do CNES dele e o
 backup devolve cada linha para a unidade de onde saiu.
 """
 import io
+import json
 import zipfile
 
 import pytest
 
 from backup.backup_service import BackupInvalidoError, BackupService
+from evento.evento_model import Evento, EventoPaciente, EventoRegistro
 from exportacao.exportacao_service import ExportacaoService
+from grupo.grupo_model import Grupo
 from importacao.importacao_service import ImportacaoService
 from paciente.paciente_model import Paciente
 from procedimento.procedimento_model import Procedimento
@@ -354,3 +357,116 @@ def test_gestor_tambem_acessa_o_faturamento(db_session, dois_caps, auth_client):
         assert cliente.get(f"/faturamento?month={MES}").status_code == 200
     finally:
         cliente.__exit__(None, None, None)
+
+
+# ── Grupos e eventos no backup ──────────────────────────────────────────────
+
+@pytest.fixture
+def com_grupos_e_eventos(db_session, dois_caps):
+    """Cada CAPS com dois grupos no mesmo horário (o atendimento está no segundo)
+    e um evento com o paciente e o atendimento dele."""
+    for sigla, unidade in zip(("I", "AD"), dois_caps[:2]):
+        with como_unidade(unidade.id):
+            pac, reg = db_session.query(Paciente).one(), db_session.query(Registro).one()
+            grupos = [Grupo(service_month=MES, description=n and f"{n} {sigla}", group_date=f"{MES}-10",
+                            group_time="09:00", people_count=8, created_seq=i)
+                      for i, n in enumerate(("ZUMBA", ""), start=1)]
+            evento = Evento(name=f"FESTA {sigla}", event_date=f"{MES}-10", service_month=MES, notes="obs")
+            db_session.add_all([*grupos, evento])
+            db_session.flush()
+            reg.group_id = grupos[1].id
+            db_session.add_all([EventoPaciente(event_id=evento.id, patient_id=pac.id),
+                                EventoRegistro(event_id=evento.id, registro_id=reg.id)])
+            db_session.commit()
+    return dois_caps
+
+
+def _retrato(db, unidade):
+    """Grupos e eventos da unidade, pelos nomes (os ids mudam ao restaurar)."""
+    db.expire_all()
+    with sem_escopo():
+        pacs = {p.id: p.name for p in db.query(Paciente).all()}
+        regs = {r.id: r for r in db.query(Registro).all()}
+        grupos = {g.id: g for g in db.query(Grupo).filter(Grupo.unidade_id == unidade.id)}
+        return {
+            "grupos": sorted((g.description, g.group_date, g.group_time, g.people_count, g.created_seq)
+                             for g in grupos.values()),
+            "no_grupo": sorted((pacs[r.patient_id], grupos[r.group_id].description)
+                               for r in regs.values() if r.group_id in grupos),
+            "eventos": sorted(
+                (e.name, e.event_date, e.notes,
+                 [pacs[v.patient_id] for v in db.query(EventoPaciente).filter_by(event_id=e.id)],
+                 [pacs[regs[v.registro_id].patient_id] for v in db.query(EventoRegistro).filter_by(event_id=e.id)])
+                for e in db.query(Evento).filter(Evento.unidade_id == unidade.id)),
+        }
+
+
+def _limpar(db, *modelos):
+    with sem_escopo():
+        for modelo in modelos:
+            db.query(modelo).delete()
+        db.commit()
+
+
+def _pelo_arquivo(backup):
+    """O backup como ele volta do disco."""
+    return json.loads(json.dumps(backup, default=str))
+
+
+def test_backup_devolve_grupos_e_eventos_com_as_ligacoes(db_session, com_grupos_e_eventos):
+    caps_i, caps_ad, _ = com_grupos_e_eventos
+    antes = [_retrato(db_session, u) for u in (caps_i, caps_ad)]
+    assert antes[0]["no_grupo"] and antes[0]["eventos"][0][3] == antes[0]["eventos"][0][4] == ["PACIENTE DO CAPS I"]
+    backup = _pelo_arquivo(BackupService.criar_backup(db_session))
+
+    # Por cima do que existe, sem duplicar...
+    BackupService.restaurar_backup(db_session, backup)
+    assert [_retrato(db_session, u) for u in (caps_i, caps_ad)] == antes
+    # ...e num banco sem nada (outro servidor, com as mesmas unidades).
+    _limpar(db_session, Grupo, Evento, EventoPaciente, EventoRegistro, Registro, Paciente)
+    BackupService.restaurar_backup(db_session, backup)
+    assert [_retrato(db_session, u) for u in (caps_i, caps_ad)] == antes
+    with sem_escopo():
+        assert db_session.query(EventoPaciente).count() == db_session.query(EventoRegistro).count() == 2
+
+
+def test_restaurar_num_caps_nao_mexe_nos_grupos_e_eventos_do_outro(db_session, com_grupos_e_eventos):
+    caps_i, caps_ad, _ = com_grupos_e_eventos
+    antes_i = _retrato(db_session, caps_i)
+    geral = _pelo_arquivo(BackupService.criar_backup(db_session))
+    with como_unidade(caps_i.id):
+        so_dele = _pelo_arquivo(BackupService.criar_backup(db_session))
+    assert [e["name"] for e in so_dele["events"]] == ["FESTA I"]
+    assert len(so_dele["groups"]) == 2 and len(so_dele["event_patients"]) == 1
+    with sem_escopo():
+        db_session.query(Evento).filter(Evento.unidade_id == caps_ad.id).update({"name": "AD EDITADO"})
+        db_session.query(Grupo).filter(Grupo.unidade_id == caps_i.id).update({"people_count": 3})
+        db_session.commit()
+    antes_ad = _retrato(db_session, caps_ad)
+
+    for backup in (geral, so_dele):
+        with como_unidade(caps_i.id):
+            BackupService.restaurar_backup(db_session, backup)
+        assert _retrato(db_session, caps_i) == antes_i
+        assert _retrato(db_session, caps_ad) == antes_ad
+
+
+def test_backup_antigo_mantem_grupos_e_eventos(db_session, com_grupos_e_eventos):
+    caps_i, _, _ = com_grupos_e_eventos
+    antes = _retrato(db_session, caps_i)
+    backup = _pelo_arquivo(BackupService.criar_backup(db_session))
+    for secao in ("groups", "events", "event_patients", "event_records"):
+        del backup[secao]
+    resultado = BackupService.restaurar_backup(db_session, backup)
+    assert any("Backup antigo" in linha for linha in resultado["log"])
+    assert _retrato(db_session, caps_i) == antes  # inclusive as listas dos eventos
+
+
+def test_grupo_invalido_no_backup_nao_altera_nada(db_session, com_grupos_e_eventos):
+    caps_i, _, _ = com_grupos_e_eventos
+    antes = _retrato(db_session, caps_i)
+    backup = _pelo_arquivo(BackupService.criar_backup(db_session))
+    backup["groups"][0]["group_time"] = "99:99"
+    with pytest.raises(BackupInvalidoError, match=r"groups\[1\]"):
+        BackupService.restaurar_backup(db_session, backup)
+    assert _retrato(db_session, caps_i) == antes

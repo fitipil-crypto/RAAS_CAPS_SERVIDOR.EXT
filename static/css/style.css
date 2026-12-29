@@ -1160,7 +1160,7 @@ body {
 
 /* Tutoriais */
 .tuto-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; align-items: start; }
-.tuto-toc { position: sticky; top: 76px; background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.tuto-toc { position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow-y: auto; background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 .tuto-toc a { display: block; padding: 7px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13px; }
 .tuto-toc a:hover { background: var(--muted-bg); color: var(--dark); }
 .tuto-toc a.ativo { background: var(--primary-light); color: var(--primary); font-weight: 600; }
@@ -1179,7 +1179,7 @@ body {
 .tuto-fluxo .etapa { background: var(--primary-light); color: var(--primary); font-weight: 600; padding: 8px 12px; border-radius: 10px; font-size: 13px; text-decoration: none; }
 .tuto-fluxo .seta { color: var(--muted); }
 .tuto-section kbd { background: var(--muted-bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; font-family: inherit; }
-@media (max-width: 900px) { .tuto-layout { grid-template-columns: 1fr; } .tuto-toc { position: static; display: flex; flex-wrap: wrap; gap: 4px; } }
+@media (max-width: 900px) { .tuto-layout { grid-template-columns: 1fr; } .tuto-toc { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px; } }
 
 .switch-ajuda { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--muted); }
 .switch-ajuda input { accent-color: var(--primary); width: 16px; height: 16px; cursor: pointer; }

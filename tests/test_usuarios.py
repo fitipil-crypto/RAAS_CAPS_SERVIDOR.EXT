@@ -1,6 +1,7 @@
 """
 Testes do módulo de usuários.
 """
+import pytest
 
 
 def test_listar_usuarios(auth_client):
@@ -113,9 +114,9 @@ def test_operador_nao_lista_usuarios(auth_client, client):
     assert client.get(f"/api/usuarios/{admin_id}").status_code == 403
 
 
-def _criar_operador(auth_client, username="op_ajuda"):
+def _criar_operador(auth_client, username="op_ajuda", role="operador"):
     resp = auth_client.post("/api/usuarios/", json={
-        "username": username, "name": "Op Ajuda", "role": "operador",
+        "username": username, "name": "Op Ajuda", "role": role,
         "password": "senha123", "active": True,
     })
     assert resp.status_code == 200, resp.text
@@ -211,3 +212,23 @@ def test_tutorial_explica_a_restauracao_do_fdb(auth_client):
     assert 'href="#restaurar-fdb"' in html  # índice e dica fundamental
     assert "restaurando a partir do RAAS3 do DATASUS (.FDB)" in html
     assert "BDRAASTAB.FDB" in html
+
+
+@pytest.mark.parametrize("perfil", ["admin", "gestor", "coordenador", "operador"])
+def test_tutorial_so_aponta_telas_que_o_perfil_abre(auth_client, client, perfil):
+    """Cada seção marcada para um perfil leva a uma tela que ele realmente abre."""
+    from ajuda.ajuda_conteudo import FLUXO, PERFIS, SECOES
+    from usuario.usuario_schema import PERFIS as PERFIS_DO_SISTEMA
+
+    assert set(PERFIS) == set(PERFIS_DO_SISTEMA)
+    ids = [s["id"] for s in SECOES]
+    assert len(ids) == len(set(ids)) and all(alvo in ids for _, alvo in FLUXO)
+    navegador = auth_client
+    if perfil != "admin":
+        _criar_operador(auth_client, f"tuto_{perfil}", role=perfil)
+        client.post("/login", data={"username": f"tuto_{perfil}", "password": "senha123"})
+        navegador = client
+    assert navegador.get("/tutoriais").status_code == 200
+    for s in SECOES:
+        if perfil in s["perfis"]:
+            assert navegador.get(s["link"], follow_redirects=False).status_code == 200, s["id"]

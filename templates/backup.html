@@ -19,9 +19,9 @@
 <div class="card">
     <div class="card-body" style="padding:28px;">
         <h2>Gerar Backup</h2>
-        <p style="color:var(--muted);">Exporta todos os dados em um arquivo <code>.json</code>.</p>
+        <p style="color:var(--muted);">Exporta os dados em um arquivo <code>.json</code>. Usuários e unidades não vão no arquivo.</p>
         <div style="background:var(--secondary-light);border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px;color:#065f46;">
-            ✓ Inclui: {{ stats.pacientes }} pacientes · {{ stats.profissionais }} profissionais · {{ stats.procedimentos }} procedimentos · {{ stats.registros }} registros RAAS · configurações
+            ✓ Inclui: {{ stats.pacientes }} pacientes · {{ stats.profissionais }} profissionais · {{ stats.procedimentos }} procedimentos · {{ stats.registros }} registros RAAS · {{ stats.grupos }} grupos · {{ stats.eventos }} eventos · configurações
         </div>
         <button class="btn btn-secondary btn-lg" id="btnBackup" onclick="downloadBackup()">⬇️ Baixar Backup Agora</button>
         <div class="progress-wrap" id="downloadProgress" hidden>
@@ -41,7 +41,7 @@
         <p style="color:var(--muted);">Carregue um arquivo <code>.json</code> para restaurar os dados.</p>
         <div style="background:var(--warning-light);border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px;color:#92400e;">
             {% if unidade_restauro %}
-            ⚠️ Atenção: a restauração substitui os pacientes, profissionais e registros
+            ⚠️ Atenção: a restauração substitui os pacientes, profissionais, registros, grupos e eventos
             da unidade <strong>{{ unidade_restauro }}</strong>. As outras unidades, o catálogo
             de procedimentos e as configurações gerais não são alterados.
             {% else %}

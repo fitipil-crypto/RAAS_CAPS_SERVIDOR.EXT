@@ -11,6 +11,8 @@ from paciente.paciente_service import PacienteService
 from profissional.profissional_service import ProfissionalService
 from procedimento.procedimento_service import ProcedimentoService
 from registro.registro_service import RegistroService
+from grupo.grupo_model import Grupo
+from evento.evento_model import Evento
 from sistema.templates import templates
 
 router = APIRouter(tags=["Frontend - Backup"])
@@ -33,6 +35,8 @@ def page_backup(request: Request, db: Session = Depends(get_db)):
         "profissionais": len(ProfissionalService.listar_todos(db)),
         "procedimentos": len(ProcedimentoService.listar_todos(db)),
         "registros": len(RegistroService.listar_todos(db)),
+        "grupos": db.query(Grupo).count(),
+        "eventos": db.query(Evento).count(),
     }
     # A restauração age só na unidade selecionada (ou em todas, na visão geral):
     # a tela diz qual antes de o usuário confirmar.
